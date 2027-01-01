@@ -3,7 +3,7 @@ import { unpack } from './unpack.js';
 import { W } from './words.js';
 import { DRILLS } from './drills.js';
 const $ = (i) => document.getElementById(i), main = document.querySelector('main'), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const VERSION = '3', BUILD = '35a17f990474';
+const VERSION = '4', BUILD = 'a416b3d4e34f';
 const KEY = 'tourforge', now = () => new Date().toISOString(), today = () => C.key(new Date()), uid = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let S = C.empty(), L = /^it/.test(navigator.language) ? 'it' : 'en', day = today(), week = today(), from = 'today', say = '', sure = false, all = false, next = '', typed = false, fresh = false, LIB = [];
 const fail = (m) => { $('fail').textContent = m; $('fail').hidden = !m; };
@@ -110,17 +110,17 @@ const V = {
     ${b('x', t.xT, t.xSub, `<button class="link danger" type="button" data-a="wipe">${sure ? t.xSure : t.xBtn}</button>`)}<p class="soft" style="margin-top:28px">${t.ver} ${VERSION} (${BUILD.slice(0, 6)})</p></section>`;
   },
   drill(t, id) {
-    const d = drill(id), r = C.current(S, day, id), q = r?.seq ?? d.seq, v = r?.shots ?? [], l = listed(day), nx = l[l.indexOf(id) + 1], tx = (o) => o?.[L] ?? o;
+    const d = drill(id), r = C.current(S, day, id), q = C.entries(r, d), v = r?.shots ?? [], l = listed(day), nx = l[l.indexOf(id) + 1], tx = (o) => o?.[L] ?? o;
     const after = nx ? `<button class="cta" type="button" data-go="drill-${esc(nx)}">${t.next}</button>` : `<button class="cta" type="button" data-go="today">${t.finish}</button>`;
-    const good = (x) => (q.good ? x <= q.good : x === 1), balls = !q || q.num ? '' : `<div class="balls">${v.map((x) => `<i class="${good(x) ? 'y' : 'n'}">${q.hole ? x : good(x) ? '✓' : '✗'}</i>`).join('')}${q.stations ? '<i></i>'.repeat(Math.max(0, C.size(q) - v.length)) : ''}</div>`;
+    const good = (x) => (q.good ? x <= q.good : x === 1), balls = !q || q.num ? '' : `<div class="balls">${v.map((x) => `<i class="${good(x) ? 'y' : 'n'}">${q.ball && !r.done ? x - 1 : q.hole ? x : good(x) ? '✓' : '✗'}</i>`).join('')}${q.stations ? '<i></i>'.repeat(Math.max(0, C.size(q) - v.length)) : ''}</div>`;
     const un = `<button class="link" type="button" data-a="undo">${t.undo}</button>`, more = `<button class="link" type="button" data-a="again">${t.again}</button>`; let h;
     if (r?.done) {
       const old = C.history(S, id).filter((x) => x.id !== r.id).map((x) => x.score), nb = r.score !== null && old.length && (d.low ? r.score < C.best(1, old) : r.score > C.best(0, old));
       h = r.score === null ? `<div class="result"><strong>✓</strong>${t.marked}</div>${after}${un}` : `<div class="result"><strong>${r.score}</strong><b class="${C.meets(r) ? 'up' : 'down'}">${C.meets(r) ? t.hit : t.miss}</b> · ${t.target.toLowerCase()} ${r.target}${nb ? `<br><b>${t.newBest}</b>` : old.length ? `<br><span class="soft">${t.best} ${C.best(d.low, old)}</span>` : ''}${balls}</div>${after}${un}${more}`;
     } else if (!q) h = `<button class="cta" type="button" data-a="mark">${t.mark}</button>`;
-    else if (q.num) h = `<form id="nForm"><label for="nScore">${t.total}</label><input id="nScore" type="number" inputmode="numeric" min="0" max="${q.num}" step="1" required><button class="cta">${t.saveScore}</button></form>`;
+    else if (q.num) h = `<form id="nForm"><label for="nScore">${t.total}</label><input id="nScore" type="number" ${q.min < 0 ? '' : 'inputmode="numeric"'} min="${q.min ?? 0}" max="${q.num}" step="1" required><button class="cta">${t.saveScore}</button></form>`;
     else {
-      const at = q.stations ? (q.hole ? `${t.hole} ${v.length + 1}` : tx(q.stations[Math.floor(v.length / q.each)])) : `${C.streak(v)} ${t.of} ${q.streak} ${t.row}`, sub = q.stations ? (q.hole || q.each === 1 ? '' : `${t.ball} ${(v.length % q.each) + 1} ${t.of} ${q.each}`) : `${t.ball} ${v.length + 1}`;
+      const at = q.stations ? (q.hole ? `${q.ball ? t.ball[0].toUpperCase() + t.ball.slice(1) : t.hole} ${v.length + 1}` : tx(q.stations[Math.floor(v.length / q.each)])) : `${C.streak(v)} ${t.of} ${q.streak} ${t.row}`, sub = q.stations ? (q.hole || q.each === 1 ? '' : `${t.ball} ${(v.length % q.each) + 1} ${t.of} ${q.each}`) : `${t.ball} ${v.length + 1}`;
       h = `<p class="now" aria-live="polite">${esc(at)}</p><p class="soft">${sub || '&nbsp;'}</p><div class="pad">${q.opts.map((o) => `<button type="button" data-a="shot" data-v="${o.v}">${esc(o[L])}</button>`).join('')}</div>${balls}${v.length ? un : ''}`;
     }
     const s = short(day), on = plan(day).drills.includes(id);

@@ -28,6 +28,12 @@ export function start(drill, date, id, at) {
   return { id, date, drill: drill.id, v: drill.v ?? 1, name: drill.name, seq: q ?? null, rule: drill.score ?? null,
     target: q ? drill.target : null, low: !!drill.low, min: drill.min, shots: [], score: null, done: false, at };
 }
+/** How the next ball is scored. A drill already begun takes corrected buttons from the library, never another layout. */
+export function entries(r, drill) {
+  const a = r?.seq, b = drill.seq; if (!a) return b;
+  const same = b && (a.stations?.length === b.stations?.length && a.each === b.each && a.streak === b.streak && a.num === b.num);
+  return !r.done && same ? b : a;
+}
 /** Adds one entry and settles the score when the drill is complete. */
 export function enter(r, value, at) {
   if (r.done) return r;
