@@ -4,7 +4,7 @@ export const SCHEMA = 1;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 
-export const empty = () => ({ app: 'tourforge-phone', schema: SCHEMA, results: [], days: {}, drills: {}, backupAt: null });
+export const empty = () => ({ app: 'tourforge-phone', schema: SCHEMA, results: [], days: {}, drills: {}, history: null, backupAt: null });
 export const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const toDate = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12); };
 export const shift = (k, n) => { const d = toDate(k); d.setDate(d.getDate() + n); return key(d); };
@@ -63,6 +63,63 @@ export function loadPlan(s, text, at) {
   }
   return { ...s, days };
 }
+
+/** Loads her history: rounds, season figures and rankings. Results, plans and drills are not touched. */
+export function loadHistory(s, text, at) {
+  const p = parse(text);
+  if (p.app !== 'tourforge-history') throw new Error('history');
+  if (p.schema > SCHEMA) throw new Error('newer');
+  return { ...s, history: readHistory({ ...p, at }) };
+}
+const n = (x) => typeof x === 'number' && Number.isFinite(x), day = (x) => typeof x === 'string' && DAY.test(x);
+function readHistory(h) {
+  const list = (a, ok) => Array.isArray(a) && a.every((x) => isObj(x) && ok(x));
+  const good = isObj(h) && n(h.season) && isObj(h.average) && n(h.average.score) && n(h.average.rounds)
+    && list(h.rounds, (r) => (r.date === null || day(r.date)) && typeof r.event === 'string' && n(r.score) && n(r.against) && (r.other === undefined || n(r.other)))
+    && list(h.form, (f) => day(f.date) && n(f.v)) && list(h.seasons, (y) => n(y.year) && n(y.rounds) && n(y.score))
+    && list(h.stats, (x) => typeof x.id === 'string' && n(x.value) && n(x.bench) && x.bench > 0 && (x.other === undefined || n(x.other)))
+    && list(h.clubs, (c) => typeof c.club === 'string' && n(c.shots) && n(c.yards) && n(c.fairways))
+    && (h.rank === null || (isObj(h.rank) && day(h.rank.asOf) && n(h.rank.world) && n(h.rank.national) && list(h.rank.lists, (l) => typeof l.label === 'string' && n(l.sum) && n(l.limit))));
+  const more = (h.events === undefined || list(h.events, (e) => day(e.from) && day(e.to) && e.from <= e.to && typeof e.name === 'string' && ['in', 'open', 'clash', 'camp', 'school'].includes(e.status)))
+    && (h.course === undefined || (isObj(h.course) && day(h.course.from) && day(h.course.until) && typeof h.course.name === 'string' && list(h.course.holes, (x) => n(x.n) && n(x.par) && n(x.m) && isObj(x.t))));
+  if (!good || !more) throw new Error('history');
+  return h;
+}
+
+// Which drills train which season figure, the most direct first. Distance and score have no single drill, so they never lead.
+export const TRAINS = { threeputts: ['ladder', 'lag'], scrambling: ['updown', 'landing', 'threeclubs', 'roughpitch'], sand: ['sand'], fairways: ['fairway', 'twoclubs'], greens: ['approach', 'depth', 'rough'] };
+/** Where training can gain most: the figures at least 5% short of the women's benchmark, largest gap first.
+ *  Where two readings exist the kinder one counts. The goal is halfway to the benchmark. */
+export function focus(h) {
+  return (h?.stats ?? []).filter((x) => TRAINS[x.id]).map((x) => {
+    const mine = x.other === undefined ? x.value : x.low ? Math.min(x.value, x.other) : Math.max(x.value, x.other);
+    return { id: x.id, low: !!x.low, gap: (x.low ? mine - x.bench : x.bench - mine) / x.bench, goal: (mine + x.bench) / 2, drills: TRAINS[x.id] };
+  }).filter((x) => x.gap >= 0.05).sort((a, b) => b.gap - a.gap).slice(0, 3);
+}
+/** The next competition she is entered in, or the one being played. Undecided ones never shape the training. */
+export const nextEvent = (h, date) => (h?.events ?? []).filter((e) => e.status === 'in' && e.to >= date).sort((a, b) => (a.from < b.from ? -1 : 1))[0];
+export const daysTo = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
+/** build: more than a week to go. week: 3 to 7 days. light: the last two days. play: the competition itself. */
+export function phase(h, date) {
+  const e = nextEvent(h, date), d = e ? daysTo(date, e.from) : Infinity;
+  return d <= 0 ? 'play' : d <= 2 ? 'light' : d <= 7 ? 'week' : 'build';
+}
+/** A session of at most 90 minutes for a day without a plan: two drills for the first focus, one for each other focus,
+ *  then one from the rest of the game, or a round on the range in the week before a competition.
+ *  The last two days are putting only, and a competition day has none. The drill left longest comes first. It is only a proposal. */
+export function suggest(s, lib, date) {
+  const last = (id) => live(s).filter((r) => r.drill === id && r.done && r.date < date).reduce((m, r) => (r.date > m ? r.date : m), '');
+  const usable = (id) => lib.find((d) => d.id === id && d.state !== 2);
+  const order = (ids) => ids.filter(usable).sort((a, b) => (last(a) < last(b) ? -1 : last(a) > last(b) ? 1 : 0));
+  const ph = phase(s.history, date), F = focus(s.history);
+  if (ph === 'play' || !F.length) return [];
+  if (ph === 'light') return ['ladder', 'gate', 'make'].filter(usable);
+  const used = F.flatMap((f) => f.drills), rest = lib.filter((d) => d.seq && ['wedge', 'approach', 'driving'].includes(d.area) && !used.includes(d.id)).map((d) => d.id);
+  const out = []; let min = 0;
+  for (const id of [...F.flatMap((f, i) => order(f.drills).slice(0, i ? 1 : 2)), ...(ph === 'week' ? ['rangeround'].filter(usable) : order(rest).slice(0, 1))])
+    if (min + usable(id).min <= 90) { out.push(id); min += usable(id).min; }
+  return out;
+}
 const str = (x) => (typeof x === 'string' ? x : '');
 function parse(text) { let p; try { p = JSON.parse(text); } catch { throw new Error('file'); } if (!isObj(p)) throw new Error('file'); return p; }
 
@@ -73,11 +130,12 @@ export function restore(s, text) {
   if (b.schema > SCHEMA) throw new Error('newer');
   for (const r of b.results) if (!isObj(r) || typeof r.id !== 'string' || !DAY.test(r.date) || typeof r.drill !== 'string' || !Array.isArray(r.shots) || !isObj(r.name)) throw new Error('file');
   for (const [k, d] of Object.entries(b.days)) if (!DAY.test(k) || !isObj(d) || !Array.isArray(d.drills) || !Array.isArray(d.tasks)) throw new Error('file');
+  if (b.history) readHistory(b.history);
   const later = (a, c) => (!a || (c.at ?? '') > (a.at ?? '') ? c : a);
   const results = new Map(s.results.map((r) => [r.id, r]));
   for (const r of b.results) results.set(r.id, later(results.get(r.id), r));
   const join = (x, y) => { const o = { ...x }; for (const k of Object.keys(y)) o[k] = later(o[k], y[k]); return o; };
-  return { ...s, results: [...results.values()], days: join(s.days, b.days), drills: join(s.drills, b.drills) };
+  return { ...s, results: [...results.values()], days: join(s.days, b.days), drills: join(s.drills, b.drills), history: b.history ? later(s.history, b.history) : s.history ?? null };
 }
 
 /** Plain text for the coach. */
