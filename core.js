@@ -96,6 +96,20 @@ export function focus(h) {
     return { id: x.id, low: !!x.low, gap: (x.low ? mine - x.bench : x.bench - mine) / x.bench, goal: (mine + x.bench) / 2, drills: TRAINS[x.id] };
   }).filter((x) => x.gap >= 0.05).sort((a, b) => b.gap - a.gap).slice(0, 3);
 }
+/** Any TourForge text: plan and history together, one of them, or a backup. Nothing changes unless all of it is good. */
+export function loadAny(s, text, at) {
+  const p = parse(text), days = (x) => Object.keys(x.days).length;
+  if (p.app === 'tourforge-plan') return { s: loadPlan(s, text, at), days: days(p), rounds: 0 };
+  if (p.app === 'tourforge-history') return { s: loadHistory(s, text, at), days: 0, rounds: p.rounds.length };
+  if (p.app === 'tourforge-phone') return { s: restore(s, text), backup: true };
+  if (p.app !== 'tourforge-data') throw new Error('none');
+  if (p.schema > SCHEMA) throw new Error('newer');
+  // The same message can be loaded twice: a day that already has a plan stays as she has it.
+  if (p.plan?.app !== 'tourforge-plan' || !isObj(p.plan.days)) throw new Error('plan');
+  const fresh = Object.fromEntries(Object.entries(p.plan.days).filter(([k]) => !s.days[k]?.title)), n = loadPlan(s, JSON.stringify({ ...p.plan, days: fresh }), at);
+  for (const k of Object.keys(fresh)) n.days[k].drills = [...new Set([...n.days[k].drills, ...(s.days[k]?.drills ?? [])])];
+  return { s: loadHistory(n, JSON.stringify(p.history ?? {}), at), days: days(p.plan), rounds: p.history.rounds.length, first: Object.keys(p.plan.days).sort() };
+}
 /** The next competition she is entered in, or the one being played. Undecided ones never shape the training. */
 export const nextEvent = (h, date) => (h?.events ?? []).filter((e) => e.status === 'in' && e.to >= date).sort((a, b) => (a.from < b.from ? -1 : 1))[0];
 export const daysTo = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);

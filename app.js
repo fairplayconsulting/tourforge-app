@@ -1,9 +1,11 @@
 import * as C from './core.js';
+import { unpack } from './unpack.js';
 import { W } from './words.js';
 import { DRILLS } from './drills.js';
 const $ = (i) => document.getElementById(i), main = document.querySelector('main'), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const VERSION = '3', BUILD = '35a17f990474';
 const KEY = 'tourforge', now = () => new Date().toISOString(), today = () => C.key(new Date()), uid = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-let S = C.empty(), L = /^it/.test(navigator.language) ? 'it' : 'en', day = today(), week = today(), from = 'today', say = '', sure = false, all = false, LIB = [];
+let S = C.empty(), L = /^it/.test(navigator.language) ? 'it' : 'en', day = today(), week = today(), from = 'today', say = '', sure = false, all = false, next = '', typed = false, fresh = false, LIB = [];
 const fail = (m) => { $('fail').textContent = m; $('fail').hidden = !m; };
 try {
   L = localStorage.getItem(KEY + '-lang') || L;
@@ -12,7 +14,15 @@ try {
 } catch { fail(W[L].fail); }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); fail(''); } catch { fail(W[L].fail); } }
 navigator.storage?.persist?.().catch(() => {});
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// A new version is fetched when the app opens or comes back to the front, and takes over at once: every entry is
+// already saved. Only while a form is being filled in does it wait, and then it shows a button.
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker, had = !!sw.controller;
+  sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); })).catch(() => {});
+  sw.addEventListener('controllerchange', () => { if (!had) return; if (!busy()) return location.reload(); fresh = true; $('fresh').hidden = false; $('fresh').textContent = W[L].upd; });
+  $('fresh').onclick = () => location.reload();
+}
+const busy = () => typed || /^#edit-/.test(location.hash);
 // Another open copy of the app has saved: take its data, so that neither overwrites the other.
 addEventListener('storage', (e) => { if (e.key !== KEY) return; if (!e.newValue) S = C.empty(); else try { S = C.restore(S, e.newValue); } catch { return; } draw(); });
 
@@ -38,13 +48,17 @@ const evs = (k) => (S.history?.events ?? []).filter((e) => e.from <= k && e.to >
 const course = (k) => { const c = S.history?.course; return !c || k < c.from || k > c.until ? null : C.phase(S.history, k) === 'play' ? 'no' : 'yes'; };
 const fo = (t) => C.focus(S.history).map((f) => `<li><span><b>${esc(t.stat[f.id])}</b><small>${t.goalW}: ${esc(t.goalS[f.id](num(f.goal, digits[f.id] ?? 0)))}</small><small>${f.drills.map(drill).filter((d) => d && d.state !== 2).map((d) => `<button class="link" type="button" data-go="drill-${esc(d.id)}">${esc(d.name[L])}</button>`).join('')}</small></span></li>`).join('');
 
+const paste = (t) => `<button class="cta" type="button" data-a="paste">${t.paBtn}</button><textarea id="planText" rows="2" placeholder="${t.paHere}" aria-label="${t.paHere}" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-top:12px"></textarea><label class="link" for="planFile" style="display:inline-block;padding:10px 0">${t.paFile}</label><input id="planFile" type="file" aria-label="${t.paFile}">`;
 const V = {
   today(t) {
+    // Nothing loaded yet: this is the one thing to do. In a browser tab the install note comes first.
+    const note = say ? `<p class="say" role="status" style="margin-top:14px">${esc(say)}</p>` : '';
+    if (standalone() && !S.history && !Object.values(S.days).some((d) => d.title)) return `<section><div class="hero"><h1>${t.paT}</h1><p style="color:#cfe3d8;margin:0">${t.paSub}</p></div>${note}<div style="margin-top:16px">${paste(t)}</div><div><button class="link" type="button" data-go="library">${t.paSkip}</button></div></section>`;
     const p = plan(day), l = listed(day), sg = idea(), ev = C.nextEvent(S.history, day), co = course(day), ok = l.filter((i) => fin(day, i));
     return `<section><div class="hero"><div class="nav2"><button type="button" data-a="shift" data-n="-1" aria-label="${esc(short(C.shift(day, -1)))}">‹</button><span>${esc(t.day(C.toDate(day)))}</span><button type="button" data-a="shift" data-n="1" aria-label="${esc(short(C.shift(day, 1)))}">›</button></div>
     <h1>${esc(p.title || t.free)}</h1>${ev && C.daysTo(day, ev.from) <= 30 && C.daysTo(day, ev.from) > 0 ? `<p style="color:#cfe3d8;margin:0 0 12px">${esc(t.evIn(ev.name, C.daysTo(day, ev.from)))}</p>` : ''}${l.length ? `<div class="figs">${fig(mins(l), t.mins)}${fig(l.length, t.blocks)}${fig(ok.length, t.doneN)}</div>` : ''}
     <button class="cta" type="button" ${l.length ? 'data-a="start"' : sg.length ? 'data-a="use"' : 'data-go="library"'}>${!l.length ? (sg.length ? t.sgUse : t.pick) : ok.length === l.length ? t.done : l.some((i) => C.current(S, day, i)?.shots.length) || ok.length ? t.cont : t.start}</button></div>
-    ${!standalone() ? `<p class="warn">${t.install}</p>` : stale() ? `<p class="warn">${t.remind} <button class="link" type="button" data-go="data">${t.remindB}</button></p>` : ''}
+    ${note}${!standalone() ? `<p class="warn">${t.install}</p>` : stale() ? `<p class="warn">${t.remind} <button class="link" type="button" data-go="data">${t.remindB}</button></p>` : ''}
     ${p.note ? `<p style="margin-top:16px">${esc(p.note)}</p>` : ''}
     ${co === 'yes' ? `<div><button class="link" type="button" data-go="course">${esc(t.coL(S.history.course.name))} ›</button></div>` : co ? `<p class="warn">${t.coNo}</p>` : ''}
     ${l.length ? `<h2>${t.session}</h2><p class="soft">${t.state(ok.length, l.length)}</p><ul class="list">${l.map((i) => { const d = drill(i), r = C.current(S, day, i), h = C.history(S, i).map((x) => x.score), good = !r?.done || r.score === null || C.meets(r);
@@ -91,9 +105,9 @@ const V = {
     return `<section><div class="hero"><h1>${t.dT}</h1><p style="color:#cfe3d8;margin:0">${t.dSub}</p></div><p class="say" role="status" style="margin-top:14px">${esc(say)}</p>
     ${b('b', `${t.lastB}: ${S.backupAt ? new Date(S.backupAt).toLocaleDateString(t.loc, { day: 'numeric', month: 'long' }) : t.never}`, t.bSub, `<button class="cta" type="button" data-a="backup">${t.bSave}</button>`)}
     ${b('c', t.cT, t.cSub, `<button class="cta" type="button" data-a="coach">${t.cBtn}</button>`)}
-    ${b('p', t.plT, t.plSub, `<input id="planFile" type="file" accept=".json,application/json,text/plain" aria-label="${t.plT}"><textarea id="planText" aria-label="${t.plT}" style="margin-top:10px"></textarea><button class="link" type="button" data-a="plan">${t.plBtn}</button>`)}
-    ${b('r', t.rT, t.rSub, `<input id="backFile" type="file" accept=".json,application/json" aria-label="${t.rT}">`)}
-    ${b('x', t.xT, t.xSub, `<button class="link danger" type="button" data-a="wipe">${sure ? t.xSure : t.xBtn}</button>`)}</section>`;
+    ${b('p', t.paT, t.paSub, paste(t))}
+    ${b('r', t.rT, t.rSub, `<input id="backFile" type="file" aria-label="${t.rT}">`)}
+    ${b('x', t.xT, t.xSub, `<button class="link danger" type="button" data-a="wipe">${sure ? t.xSure : t.xBtn}</button>`)}<p class="soft" style="margin-top:28px">${t.ver} ${VERSION} (${BUILD.slice(0, 6)})</p></section>`;
   },
   drill(t, id) {
     const d = drill(id), r = C.current(S, day, id), q = r?.seq ?? d.seq, v = r?.shots ?? [], l = listed(day), nx = l[l.indexOf(id) + 1], tx = (o) => o?.[L] ?? o;
@@ -129,7 +143,7 @@ function draw() {
   $('tabs').innerHTML = Object.keys(ICON).map((k) => `<button type="button" data-go="${k}" ${k === (v in ICON ? v : v === 'course' ? 'today' : from === 'rounds' ? 'progress' : from) ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${t.tabs[k]}</button>`).join('');
 }
 const go = (h) => { if (location.hash === '#' + h) { draw(); scrollTo(0, 0); } else location.hash = h; };
-addEventListener('hashchange', () => { say = ''; sure = all = false; draw(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { say = next; next = ''; sure = all = typed = false; draw(); scrollTo(0, 0); });
 $('lang').onclick = () => { L = L === 'it' ? 'en' : 'it'; try { localStorage.setItem(KEY + '-lang', L); } catch {} draw(); };
 let seen = today(); document.addEventListener('visibilitychange', () => { const k = today(); if (!document.hidden && k !== seen) { if (day === seen) day = k; if (week === seen) week = k; seen = k; draw(); } });
 
@@ -146,7 +160,20 @@ async function coach() {
   try { await navigator.clipboard.writeText(text); shown(W[L].copied); } catch { $('planText').value = text; $('planText').select(); }
 }
 function attempt(f, ok) { try { f(); save(); shown(ok()); } catch (e) { shown(W[L].err[e.message] ?? W[L].err.file); } }
-const load = (text) => { let n = 0, h = false; attempt(() => { h = /"app"\s*:\s*"tourforge-history"/.test(text); S = h ? C.loadHistory(S, text, now()) : C.loadPlan(S, text, now()); n = h ? S.history.rounds.length : Object.keys(JSON.parse(text).days).length; }, () => (h ? W[L].loadedH(n) : W[L].loaded(n))); };
+function load(text) {
+  try {
+    const r = C.loadAny(S, unpack(text), now()), t = W[L]; S = r.s; save();
+    const msg = r.backup ? t.restored : [r.days && t.loaded(r.days), r.rounds && t.loadedH(r.rounds)].filter(Boolean).join(' ');
+    // Show the result straight away: today, or the first day of a plan that starts later.
+    day = today(); if (!plan(day).title) day = Object.keys(S.days).filter((k) => k > day && S.days[k].title).sort()[0] ?? day;
+    if (route()[0] === 'today') shown(msg); else { next = msg; go('today'); }
+  } catch (e) { const x = $('planText'); if (x) x.value = ''; shown(W[L].err[e.message] ?? W[L].err.none); }
+}
+async function pasteIn() {
+  const typedIn = $('planText').value.trim(); if (typedIn) return load(typedIn);
+  let text; try { text = await navigator.clipboard.readText(); } catch { shown(W[L].paNo); $('planText').focus(); return; }
+  load(text);
+}
 const cur = () => { const [v, id] = route(); return v === 'drill' || v === 'edit' ? id : null; };
 const A = {
   all: () => { all = true; draw(); }, use: () => { change(day, { drills: idea() }); draw(); scrollTo(0, 0); },
@@ -157,12 +184,13 @@ const A = {
   again: () => { put(C.start(drill(cur()), day, uid(), now())); draw(); },
   'plan-day': () => { const id = cur(), d = plan(day).drills; change(day, { drills: d.includes(id) ? d.filter((x) => x !== id) : [...d, id] }); draw(); },
   reset: () => { const id = cur(), own = drill(id).own; if (own) S.drills[id] = { ...S.drills[id], removed: true, at: now() }; else { delete S.drills[id]; } save(); go(own ? 'library' : 'drill-' + id); },
-  backup, coach, plan: () => load($('planText').value),
+  backup, coach, paste: pasteIn,
   wipe: () => { if (!sure) { sure = true; const b = main.querySelector('[data-a=wipe]'); b.textContent = W[L].xSure; return; } sure = false; S = C.empty(); try { for (const k of Object.keys(localStorage)) if (k.startsWith(KEY) && k !== KEY + '-lang') localStorage.removeItem(k); } catch {} day = week = today(); shown(W[L].xDone); },
 };
 function entry(v) { const id = cur(), d = drill(id); put(C.enter(C.current(S, day, id) ?? C.start(d, day, uid(), now()), v, now())); draw(); }
 document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.go) go(b.dataset.go); else if (b.dataset.a) A[b.dataset.a](b.dataset); });
-main.addEventListener('input', (e) => { const x = e.target; if (x.id === 'keep') change(day, { keep: x.value }); else if (x.dataset.task) { const ts = structuredClone(plan(day).tasks); ts[+x.dataset.task].values[x.dataset.f] = x.value; change(day, { tasks: ts }); } });
+main.addEventListener('paste', (e) => { if (e.target.id !== 'planText') return; const text = e.clipboardData?.getData('text/plain'); if (text) { e.preventDefault(); load(text); } });
+main.addEventListener('input', (e) => { const x = e.target; typed ||= x.id === 'nScore'; if (x.id === 'keep') change(day, { keep: x.value }); else if (x.dataset.task) { const ts = structuredClone(plan(day).tasks); ts[+x.dataset.task].values[x.dataset.f] = x.value; change(day, { tasks: ts }); } });
 main.addEventListener('change', async (e) => { const x = e.target; if (x.type !== 'file' || !x.files[0]) return; const text = await x.files[0].text(); if (x.id === 'planFile') load(text); else attempt(() => { S = C.restore(S, text); }, () => W[L].restored); });
 main.addEventListener('submit', (e) => {
   e.preventDefault(); if (e.target.id === 'nForm') return entry(Number($('nScore').value));
