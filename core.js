@@ -26,7 +26,7 @@ export const streak = tail;
 export function start(drill, date, id, at) {
   const q = drill.seq;
   return { id, date, drill: drill.id, v: drill.v ?? 1, name: drill.name, seq: q ?? null, rule: drill.score ?? null,
-    target: q ? drill.target : null, low: !!drill.low, min: drill.min, shots: [], score: null, done: false, at };
+    target: q ? drill.target ?? null : null, low: !!drill.low, min: drill.min, shots: [], score: null, done: false, at };
 }
 /** How the next ball is scored. A drill already begun takes corrected buttons from the library, never another layout. */
 export function entries(r, drill) {
@@ -44,10 +44,12 @@ export const undo = (r, at) => settle({ ...r, shots: r.shots.slice(0, -1), at },
 function settle(r, entered) {
   const q = r.seq, s = r.shots;
   const done = !q ? entered : q.num ? s.length > 0 : q.streak ? tail(s) >= q.streak : s.length >= size(q);
-  const score = !done || !q ? null : r.rule === 'length' ? s.length : r.rule === 'ones' ? s.filter((x) => x === 1).length : s.reduce((a, b) => a + b, 0);
+  const score = !done || !q ? null : r.rule === 'length' ? s.length : r.rule === 'saves' ? s.filter((x) => x <= q.good).length : r.rule === 'ones' ? s.filter((x) => x === 1).length : s.reduce((a, b) => a + b, 0);
   return { ...r, done, score };
 }
-export const meets = (r, x = r.score) => (r.low ? x <= r.target : x >= r.target);
+// A drill can start without a target (null): then nothing is missed.
+export const hasTarget = (r) => typeof r.target === 'number';
+export const meets = (r, x = r.score) => (!hasTarget(r) ? true : r.low ? x <= r.target : x >= r.target);
 export const best = (low, a) => (low ? Math.min(...a) : Math.max(...a));
 
 export const live = (s) => s.results.filter((r) => !r.removed);
@@ -126,7 +128,7 @@ export function phase(h, date) {
 }
 /** A session of at most 90 minutes for a day without a plan: two drills for the first focus, one for each other focus,
  *  then one from the rest of the game, or a round on the range in the week before a competition.
- *  The last two days are putting only, and a competition day has none. The drill left longest comes first. It is only a proposal. */
+ *  Drills on trial are never proposed. The last two days are putting only, and a competition day has none. The drill left longest comes first. It is only a proposal. */
 export function suggest(s, lib, date) {
   const last = (id) => live(s).filter((r) => r.drill === id && r.done && r.date < date).reduce((m, r) => (r.date > m ? r.date : m), '');
   const usable = (id) => lib.find((d) => d.id === id && d.state !== 2);
@@ -134,7 +136,7 @@ export function suggest(s, lib, date) {
   const ph = phase(s.history, date), F = focus(s.history);
   if (ph === 'play' || !F.length) return [];
   if (ph === 'light') return ['ladder', 'gate', 'make'].filter(usable);
-  const used = F.flatMap((f) => f.drills), rest = lib.filter((d) => d.seq && ['wedge', 'approach', 'driving'].includes(d.area) && !used.includes(d.id)).map((d) => d.id);
+  const used = F.flatMap((f) => f.drills), rest = lib.filter((d) => d.seq && !d.trial && ['wedge', 'approach', 'driving'].includes(d.area) && !used.includes(d.id)).map((d) => d.id);
   const out = []; let min = 0;
   for (const id of [...F.flatMap((f, i) => order(f.drills).slice(0, i ? 1 : 2)), ...(ph === 'week' ? ['rangeround'].filter(usable) : order(rest).slice(0, 1))])
     if (min + usable(id).min <= 90) { out.push(id); min += usable(id).min; }
@@ -165,7 +167,7 @@ export function summary(s, from, to, L, w) {
     const d = s.days[k], lines = [];
     for (const r of live(s).filter((x) => x.date === k && x.done)) {
       const n = r.name[L] ?? r.name.en;
-      let t = r.score === null ? w.marked : `${r.score} (${w.target.toLowerCase()} ${r.target}, ${meets(r) ? w.hit.toLowerCase() : w.miss.toLowerCase()})`;
+      let t = r.score === null ? w.marked : !hasTarget(r) ? `${r.score} (${w.noT.toLowerCase()})` : `${r.score} (${w.target.toLowerCase()} ${r.target}, ${meets(r) ? w.hit.toLowerCase() : w.miss.toLowerCase()})`;
       if (r.rule === 'ones') t += r.seq.opts.filter((o) => o.v !== 1).map((o) => `, ${o[L].toLowerCase()} ${r.shots.filter((x) => x === o.v).length}`).join('');
       lines.push(`- ${n}: ${t}`);
     }
