@@ -43,3 +43,5 @@ nav div{max-width:640px;margin:auto;display:grid;}nav button{font-weight:600;col
 input{width:100%;font:inherit;font-size:16px;color:inherit;background:var(--bar);border:1px solid var(--soft);border-radius:10px;padding:10px;min-height:48px}.in label{display:block;font-weight:600;margin:16px 0 4px}
 .top .who{font-size:14px;color:#cfe3d8}#out{padding:0 14px;border:1px solid #ffffff66;border-radius:22px;font-weight:600;font-size:14px;margin-left:8px}
 details{border-top:1px solid var(--line);margin-top:28px;padding-top:6px}summary{min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--green);cursor:pointer}[hidden]{display:none!important}
+#lang{display:flex;margin-right:-7px;border:0;padding:0}#lang button{width:46px;min-height:44px;padding:0;border:0;display:grid;place-items:center}#lang svg{display:block;width:30px;height:20px;border-radius:4px;opacity:.6}#lang [aria-pressed=true] svg{opacity:1;box-shadow:0 0 0 2px var(--head),0 0 0 4px #fff}#out{flex:none;min-height:44px}
+.sw button{flex:none;white-space:nowrap}
