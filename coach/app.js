@@ -1,13 +1,14 @@
 // The coaches' side of TourForge, on the database's own answers. What a person may see is decided by the database.
-import * as S from './api.js';
-import { GOALS } from './goals.js';
+import * as S from './api.js?v=e1d9c85047';
+import { GOALS } from './goals.js?v=e1d9c85047';
 const { AREAS } = S, $ = (i) => document.getElementById(i), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-let it = /^it/.test(navigator.language), tab = 0, view = null, sel = 1, ask = null, X = null, busy = false, sent = '', why = '';
+let it = /^it/.test(navigator.language), tab = 0, view = null, sel = 1, ask = null, X = null, busy = false, why = '';
 try { it = (localStorage.getItem('tfcoach-lang') ?? (it ? 'it' : 'en')) === 'it'; } catch { /* default */ }
 const T = (e, i) => (it ? i : e), area = (s) => T(...AREAS[s]), cap = (s) => s[0].toUpperCase() + s.slice(1);
 const WHY = { offline: ['No connection. Nothing was saved.', 'Nessuna connessione. Nulla è stato salvato.'], 42501: ['The database refused this: you have no access to it.', 'Il database ha rifiutato: non hai accesso.'], TF003: ['Not accepted: say why, or check the value.', 'Non accettato: spiega perché o controlla il valore.'],
-  invalid_credentials: ['Wrong person or test code.', 'Persona o codice di prova errati.'], otp_disabled: ['This address has no access. Ask the operator.', 'Questo indirizzo non ha accesso. Chiedi al gestore.'], over_email_send_rate_limit: ['Too many links asked for. Try again in an hour.', 'Troppi link richiesti. Riprova tra un’ora.'], server: ['Something went wrong. Try again.', 'Qualcosa non ha funzionato. Riprova.'] };
-const say = (x) => { $('say').textContent = x; clearTimeout(say.t); say.t = setTimeout(() => { $('say').textContent = ''; }, 4500); };
+  invalid_credentials: ['This test code is not right. Enter it again.', 'Il codice di prova non è giusto. Inseriscilo di nuovo.'],
+  server: ['Something went wrong. Try again.', 'Qualcosa non ha funzionato. Riprova.'] };
+const say = (x) => { $('say').textContent = x; clearTimeout(say.t); say.t = setTimeout(() => { $('say').textContent = ''; }, 7000); };
 
 // Calendar days are strings, never moments.
 const pad = (n) => String(n).padStart(2, '0'), key = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -98,21 +99,25 @@ function access() {
   <h2>${T('The operator', 'Il gestore')}</h2><p class="s">${T('Checks that the app works. Can read results and plans, never a note, and cannot change anything. Every look is listed here.', 'Controlla che l’app funzioni. Può leggere risultati e programmi, mai una nota, e non può modificare nulla. Ogni accesso è elencato qui.')}</p>${looks(X.log)}</div>`;
 }
 const PEOPLE = [['allround', 'All-round coach', 'Coach generale'], ['putting', 'Personal putting coach', 'Coach personale di putting'], ['nationalputting', 'National team, putting', 'Nazionale, putting'], ['nationallong', 'National team, long game', 'Nazionale, gioco lungo'], ['mental', 'Mental coach', 'Mental coach'], ['ada', 'Ada, the athlete', 'Ada, l’atleta'], ['operator', 'Operator', 'Gestore']];
-const signin = () => `<div class="w in">${head(T('Sign in', 'Accedi'))}<p>${T('This is the test version. The athlete, the coaches and all results are invented.', 'Questa è la versione di prova. Atleta, coach e risultati sono inventati.')}</p>
-  <form id="test"><label for="as">${T('Look as', 'Guarda come')}</label><select id="as">${PEOPLE.map(([k, e, i]) => `<option value="${k}">${T(e, i)}</option>`).join('')}</select><label for="code">${T('Test code', 'Codice di prova')}</label><input id="code" type="password" autocomplete="off" required><button class="cta">${T('Open', 'Apri')}</button></form>
-  <details><summary>${T('Sign in with my own email', 'Accedi con la mia email')}</summary>${sent ? `<p>${T('If this address has access, a link is on its way to ', 'Se questo indirizzo ha accesso, il link arriverà a ')}${esc(sent)}.</p>` : `<form id="link"><label for="mail">Email</label><input id="mail" type="email" autocomplete="email" required><button class="cta">${T('Send me a link', 'Inviami un link')}</button></form>`}</details></div>`;
+// The test code comes with the link (#code=...) and is remembered once it has worked, so a tester only taps a person.
+let code = new URLSearchParams(location.hash.slice(1)).get('code') ?? '';
+if (code) history.replaceState(null, '', location.pathname);
+else try { code = localStorage.getItem('tfcoach-code') ?? ''; } catch { /* typed each time */ }
+const signin = () => `<div class="w in">${head(T('Whose view do you want to open?', 'Quale vista vuoi aprire?'))}<p>${T('This is the test version. The athlete, the coaches and all results are invented.', 'Questa è la versione di prova. Atleta, coach e risultati sono inventati.')}</p>
+  ${code ? '' : `<label for="code">${T('Test code', 'Codice di prova')}</label><input id="code" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">`}
+  <ul style="margin-top:12px">${PEOPLE.map(([k, e, i]) => `<li><button class="alt" style="width:100%;margin:5px 0" data-a="as" data-k="${k}">${T(e, i)}</button></li>`).join('')}</ul>${code ? `<button class="lk" data-a="newcode">${T('Use another code', 'Usa un altro codice')}</button>` : ''}</div>`;
 const none = () => `<div class="w">${head(T('No access', 'Nessun accesso'))}<p>${T('Nothing is visible here until the athlete says yes to you.', 'Qui non si vede nulla finché l’atleta non ti dà il consenso.')}</p></div>`;
 const locked = () => `<div class="w in">${head(T('Open the training data', 'Apri i dati di allenamento'))}<p>${T('The athlete will see that you looked, when, and why.', 'L’atleta vedrà che hai guardato, quando e perché.')}</p><form id="look"><label for="reason">${T('Reason', 'Motivo')}</label><input id="reason" minlength="5" maxlength="200" required value="${T('checking that the app works', 'controllo che l’app funzioni')}"><button class="cta">${T('Open', 'Apri')}</button></form></div>`;
 const tabs = () => (athlete() ? [[T('Today', 'Oggi'), today], [T('Results', 'Risultati'), activity], [T('Plan', 'Programma'), plan], [T('Access', 'Accessi'), access]] : [[T('Activity', 'Attività'), activity], [T('Plan', 'Programma'), plan]]);
 function draw(top) {
-  document.documentElement.lang = it ? 'it' : 'en'; $('lang').textContent = it ? 'English' : 'Italiano'; $('out').textContent = T('Sign out', 'Esci'); $('out').hidden = !S.me();
+  document.documentElement.lang = it ? 'it' : 'en'; $('lang').textContent = it ? 'English' : 'Italiano'; $('out').textContent = T('Change person', 'Cambia persona'); $('out').hidden = !S.me();
   $('name').textContent = X ? (X.athlete && !athlete() ? `${X.name} · ${X.athlete.name}` : X.name) : ''; $('note').textContent = T('Test version: invented athlete and results.', 'Versione di prova: atleta e risultati inventati.');
   const t = X && !X.none && !X.locked ? tabs() : null; $('bar').hidden = !t;
   if (t) { $('nav').innerHTML = t.map((x, i) => `<button data-a="tab" data-i="${i}" ${i === tab ? 'aria-current="page"' : ''}>${x[0]}</button>`).join(''); $('nav').style.gridTemplateColumns = `repeat(${t.length},1fr)`; }
   $('m').innerHTML = !S.me() ? signin() : !X ? `<div class="w"><p style="margin-top:24px">${T('Loading…', 'Caricamento…')}</p><button class="alt" data-a="reload">${T('Try again', 'Riprova')}</button></div>` : X.none ? none() : X.locked ? locked() : view ? drill(view) : t[tab][1]();
   if (top) scrollTo(0, 0);
 }
-const failed = (e) => { if (e.code === 'signin') { X = null; why = ''; } say(T(...(e.code === 'signin' ? ['Please sign in again.', 'Accedi di nuovo.'] : WHY[e.code] ?? WHY.server))); if (!e.code) console.error(e); draw(); };
+const failed = (e) => { if (e.code === 'signin') { X = null; why = ''; } say(T(...(e.code === 'signin' ? ['Please sign in again.', 'Accedi di nuovo.'] : WHY[e.code] ?? WHY.server)) + (WHY[e.code] || e.code === 'signin' ? '' : ` (${e.code ?? e.name}${e.status ? ` ${e.status}` : ''}: ${String(e.message).slice(0, 80)})`)); console.error(e); draw(); };
 async function refresh(top) { if (!S.me()) return draw(top); try { X = await load(); draw(top); } catch (e) { failed(e); } }
 /** One change at a time; the screen then shows what the database has, not what was asked for. */
 async function save(f, ok) { if (busy) return; busy = true; try { await f(); ask = null; X = await load(); say(ok); draw(); } catch (e) { failed(e); } finally { busy = false; } }
@@ -127,19 +132,24 @@ const A = {
   do: () => { const x = planned(ask.k), y = $('why')?.value.trim() ?? ''; if (x.author !== X.me && !y) return say(T('Say why first.', 'Prima spiega perché.')); change(ask.k, ask.act, ask.act === 'set' ? ask.t : null, y); },
   log: (d) => { const v = $('val').value; if (!/^\d{1,3}$/.test(v)) return say(T('Enter a whole number.', 'Inserisci un numero intero.')); result({ day: off(0), drill_key: d.k }, +v); },
   fix: (d) => { const r = find(d.id), v = r.value + +d.d; if (v >= 0) result(r, v); }, del: (d) => result(find(d.id), null),
+  newcode: () => { code = ''; draw(); },
+  as: async (d) => {
+    const c = (code || $('code').value).toLowerCase().replace(/[^a-z0-9-]/g, ''); if (!c) return say(T('Enter the test code first.', 'Prima inserisci il codice di prova.'));
+    if (busy) return; busy = true; say(T('Opening…', 'Apertura…'));
+    try { await S.password(`${d.k}@example.com`, c); code = c; try { localStorage.setItem('tfcoach-code', c); } catch { /* typed each time */ } tab = 0; X = null; say(''); await refresh(true); }
+    catch (e) { if (e.code === 'invalid_credentials') code = ''; failed(e); } finally { busy = false; }
+  },
   yesno: (d) => { const y = X.yes.find((z) => z.coach_id === d.id); save(() => (y ? S.close(`coach_yes?id=eq.${y.id}`, { withdrawn_at: new Date(Date.now() + 1000).toISOString() }) : S.add('coach_yes', { athlete_id: X.athlete.id, coach_id: d.id, covers: X.people.get(d.id).scopes, given_by: X.me, evidence: 'in the app' })), y ? T('Access closed.', 'Accesso chiuso.') : T('Access given.', 'Accesso dato.')); },
 };
 document.addEventListener('click', async (e) => {
   if (e.target.closest('#lang')) { it = !it; try { localStorage.setItem('tfcoach-lang', it ? 'it' : 'en'); } catch { /* this visit only */ } return draw(); }
-  if (e.target.closest('#out')) { await S.signOut(); X = view = ask = null; why = sent = ''; tab = 0; sel = 1; return draw(true); }
+  if (e.target.closest('#out')) { X = view = ask = null; why = ''; tab = 0; sel = 1; busy = false; S.signOut(); return draw(true); }
   const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset);
 });
 document.addEventListener('submit', async (e) => {
   e.preventDefault(); if (busy) return; busy = true; const id = e.target.id;
   try {
-    if (id === 'test') { await S.password(`${$('as').value}@example.com`, $('code').value.trim()); tab = 0; X = null; await refresh(true); }
-    else if (id === 'link') { const m = $('mail').value.trim(); await S.mailLink(m); sent = m; draw(); }
-    else if (id === 'look') { why = $('reason').value.trim(); await refresh(true); }
+    if (id === 'look') { why = $('reason').value.trim(); await refresh(true); }
   } catch (x) { failed(x); } finally { busy = false; }
 });
 // Back from the background: show what changed meanwhile, unless something is being written. The operator asks again on purpose.

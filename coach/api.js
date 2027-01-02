@@ -1,5 +1,5 @@
 // The only file that talks to the server. Access is decided there, for every request: this page hides nothing by itself.
-import { URL_, KEY, AREAS } from './config.js';
+import { URL_, KEY, AREAS } from './config.js?v=e1d9c85047';
 export { AREAS };
 const STORE = 'tfcoach';
 let ses = null;
@@ -25,15 +25,19 @@ export const mailLink = (email) => call(`/auth/v1/otp?redirect_to=${encodeURICom
 export const password = async (email, pass) => keep(await call('/auth/v1/token?grant_type=password', { body: { email, password: pass } }));
 export async function signOut() { const t = ses?.access; keep(null); if (t) await call('/auth/v1/logout?scope=local', { method: 'POST', token: t }).catch(() => {}); }
 let fresh = null;
+const renew = () => (fresh ??= call('/auth/v1/token?grant_type=refresh_token', { body: { refresh_token: ses.refresh } }).then(keep, (e) => { if (e.code !== 'offline') { keep(null); throw new Fail('signin'); } throw e; }).finally(() => { fresh = null; })); // one at a time: a refresh token works once
 async function token() {
   if (!ses) throw new Fail('signin');
-  if (Date.now() < ses.until) return ses.access;
-  // One refresh at a time: a refresh token works once.
-  fresh ??= call('/auth/v1/token?grant_type=refresh_token', { body: { refresh_token: ses.refresh } }).then(keep, (e) => { if (e.code !== 'offline') { keep(null); throw new Fail('signin'); } throw e; }).finally(() => { fresh = null; });
-  await fresh; return ses.access;
+  if (Date.now() >= ses.until) await renew();
+  return ses.access;
 }
-async function rest(path, o = {}) {
-  try { return await call('/rest/v1/' + path, { ...o, token: await token() }); } catch (e) { if (e.status === 401 && e.code !== '42501') { keep(null); throw new Fail('signin'); } throw e; }
+/** A server clock a second behind refuses a token it has just been given, so a refusal is tried once more with a new one. */
+async function rest(path, o = {}, again = true) {
+  try { return await call('/rest/v1/' + path, { ...o, token: await token() }); } catch (e) {
+    if (e.status !== 401 || e.code === '42501') throw e;
+    if (!again || !ses) { keep(null); throw new Fail('signin'); }
+    await new Promise((r) => setTimeout(r, 1200)); await renew(); return rest(path, o, false);
+  }
 }
 export const rows = (path) => rest(path);
 export const rpc = (fn, args = {}) => rest('rpc/' + fn, { body: args });
