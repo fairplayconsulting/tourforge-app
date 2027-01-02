@@ -1,7 +1,7 @@
 // The coaches' side of TourForge, on the database's own answers. What a person may see is decided by the database.
-import * as S from './api.js?v=ccd5263d4a';
-import { GOALS } from './goals.js?v=ccd5263d4a';
-import { LANGS, first, flags } from './flags.js?v=ccd5263d4a';
+import * as S from './api.js?v=654afe235f';
+import { GOALS } from './goals.js?v=654afe235f';
+import { LANGS, first, flags } from './flags.js?v=654afe235f';
 const { AREAS } = S, $ = (i) => document.getElementById(i), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 let L = first(navigator.language), tab = 0, view = null, sel = 1, ask = null, X = null, busy = false, why = '';
 try { const l = localStorage.getItem('tfcoach-lang'); if (LANGS.includes(l)) L = l; } catch { /* default */ }
