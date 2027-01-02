@@ -6,7 +6,7 @@ import { DRILLS } from './drills.js';
 import { LANGS, first, flags } from './flags.js';
 C.learn(DRILLS);
 const $ = (i) => document.getElementById(i), main = document.querySelector('main'), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const VERSION = '11', BUILD = '11cd949fc35b';
+const VERSION = '12', BUILD = 'f78750d79dea';
 const KEY = 'tourforge', now = () => new Date().toISOString(), today = () => C.key(new Date()), uid = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let S = C.empty(), L = first(navigator.language), day = today(), week = today(), from = 'today', say = '', sure = false, all = false, next = '', typed = false, fresh = false, pick = null, gone = null, LIB = [];
 const fail = (m) => { $('fail').textContent = m; $('fail').hidden = !m; };

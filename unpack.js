@@ -1,7 +1,8 @@
 // Opens the block of text that carries a plan and a history in one message: TOURFORGE:crc:base64:END.
 // Mail and chat apps break lines, quote and add spaces, so everything outside the base64 alphabet is ignored,
 // and the checksum tells a message that was copied only in part. Inflate is written out because older iPhones lack it.
-const BLOCK = /TOURFORGE:([0-9a-f]{8}):([\s\S]*?):END/i;
+// The checksum decides, not the :END: a message that lost only its last characters on the way still loads.
+const BLOCK = /TOURFORGE:([0-9a-f]{8}):([\s\S]*)/i;
 export function crc32(a) { let c = ~0; for (const b of a) { c ^= b; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ((~c) >>> 0).toString(16).padStart(8, '0'); }
 
 const LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258], LX = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
@@ -41,8 +42,9 @@ export function inflate(a) {
 export function unpack(text) {
   const s = String(text ?? '').replace(/^\uFEFF/, '').trim(), m = BLOCK.exec(s);
   if (!m) { if (/TOURFORGE:[0-9a-f]{2}/i.test(s)) throw new Error('part'); if (!s.startsWith('{')) throw new Error(s ? 'none' : 'blank'); return s; }
-  const bytes = (b) => Uint8Array.from(b, (c) => c.charCodeAt(0)); let a;
-  try { a = bytes(atob(m[2].replace(/[^A-Za-z0-9+/]/g, ''))); } catch { throw new Error('part'); }
-  if (crc32(a) !== m[1].toLowerCase()) throw new Error('part');
-  return new TextDecoder().decode(inflate(a));
+  for (const b of [m[2].split(':')[0], m[2].split(/\n\s*\n/)[0], m[2].split(/\s/)[0]]) {
+    let a; try { a = Uint8Array.from(atob(b.replace(/[^A-Za-z0-9+/]/g, '')), (c) => c.charCodeAt(0)); } catch { continue; }
+    if (crc32(a) === m[1].toLowerCase()) return new TextDecoder().decode(inflate(a));
+  }
+  throw new Error('part');
 }
