@@ -1,14 +1,17 @@
 // The coaches' side of TourForge, on the database's own answers. What a person may see is decided by the database.
-import * as S from './api.js?v=137ff15c9d';
-import { GOALS } from './goals.js?v=137ff15c9d';
-import { LEVELS, RULES, TIPS, STEPS, AGES, weakest } from './season.js?v=137ff15c9d';
-import { LANGS, first, flags } from './flags.js?v=137ff15c9d';
+import * as S from './api.js?v=51f7649254';
+import { GOALS } from './goals.js?v=51f7649254';
+import { LEVELS, RULES, TIPS, STEPS, AGES, weakest } from './season.js?v=51f7649254';
+import { loadLessons, adminLessons, screens } from './lessons.js?v=51f7649254';
+import { LANGS, first, flags } from './flags.js?v=51f7649254';
 const { AREAS } = S, $ = (i) => document.getElementById(i), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 let L = first(navigator.language), tab = 0, view = null, sel = 1, ask = null, X = null, busy = false, why = '', mon = new Date().getFullYear() === 2027 ? new Date().getMonth() : 0, draft = null;
 try { const l = localStorage.getItem('tfcoach-lang'); if (LANGS.includes(l)) L = l; } catch { /* default */ }
 const T = (en, it, es) => ({ it, es })[L] ?? en, loc = () => ({ it: 'it-IT', es: 'es-ES' })[L] ?? 'en-GB', area = (s) => T(...AREAS[s]), cap = (s) => s[0].toUpperCase() + s.slice(1);
 const WHY = { offline: ['No connection. Nothing was saved.', 'Nessuna connessione. Nulla è stato salvato.', 'Sin conexión. No se ha guardado nada.'], 42501: ['The database refused this: you have no access to it.', 'Il database ha rifiutato: non hai accesso.', 'La base de datos lo ha rechazado: no tienes acceso.'], TF003: ['Not accepted: say why, or check the value.', 'Non accettato: spiega perché o controlla il valore.', 'No aceptado: explica por qué o revisa el valor.'],
   TF007: ['Not possible: this competition is not open to this player.', 'Non possibile: questa gara non è aperta a questa giocatrice.', 'No es posible: esta competición no está abierta a esta jugadora.'],
+  TF008: ['This time is not available any more, or overlaps another one.', 'Questo orario non è più disponibile o si sovrappone a un altro.', 'Esta hora ya no está disponible o coincide con otra.'],
+  TF009: ['Not possible: there is a competition on this day.', 'Non possibile: in questo giorno c’è una gara.', 'No es posible: ese día hay una competición.'],
   invalid_credentials: ['This test code is not right. Enter it again.', 'Il codice di prova non è giusto. Inseriscilo di nuovo.', 'El código de prueba no es correcto. Escríbelo de nuevo.'],
   server: ['Something went wrong. Try again.', 'Qualcosa non ha funzionato. Riprova.', 'Algo ha fallado. Inténtalo de nuevo.'] };
 const say = (x) => { $('say').textContent = x; clearTimeout(say.t); say.t = setTimeout(() => { $('say').textContent = ''; }, 7000); };
@@ -37,13 +40,14 @@ async function load() {
     if (!why) { x.locked = true; return x; }
     const d = await S.rpc('admin_read_activity', { p_athlete: x.athlete.id, p_reason: why });
     x.results = d.results.sort((a, b) => (b.day + b.created_at).localeCompare(a.day + a.created_at)); x.changes = d.plan.sort((a, b) => a.seq - b.seq); x.yes = d.coaches.filter((y) => !y.withdrawn_at); x.scopes = Object.keys(AREAS);
-    x.athlete.category = d.category; x.entries = d.entries; x.steps = d.steps; x.plan = d.strategy; x.events = await events(d.category);
+    x.athlete.category = d.category; x.entries = d.entries; x.steps = d.steps; x.plan = d.strategy; x.events = await events(d.category); x.L = await adminLessons(S, d, x);
     for (const r of [...x.results, ...x.changes]) x.drills.set(r.drill_key, null);
     for (const [k, g] of Object.entries(GOALS)) x.drills.set(k, { key: k, name_en: g[2], name_it: g[3], scope: g[4], minutes: g[5], lower_is_better: g[6] });
     return x;
   }
   if (!x.athlete) { x.none = true; return x; }
-  const id = x.athlete.id, [people, drills, results, changes, yes, log, grants, entries, steps, [strategy], list] = await Promise.all([S.rpc('people', { a: id }), S.rows('training_drill?select=*&order=name_en'),
+  const id = x.athlete.id, lessons = loadLessons(S, x); lessons.catch(() => {}); // awaited below, with the rest
+  const [people, drills, results, changes, yes, log, grants, entries, steps, [strategy], list] = await Promise.all([S.rpc('people', { a: id }), S.rows('training_drill?select=*&order=name_en'),
     S.rows(`training_result?select=id,day,drill_key,value,target,met,supersedes_id,created_at,scope&athlete_id=eq.${id}&day=gte.${off(-60)}&order=day.desc,created_at.desc`),
     S.rows(`plan_change?select=id,day,drill_key,action,target,reason,author,replaces,seq,scope&athlete_id=eq.${id}&day=gte.${off(0)}&day=lte.${off(6)}&order=seq`),
     S.rows(`coach_yes?select=id,coach_id,covers&athlete_id=eq.${id}&withdrawn_at=is.null`), x.role === 'athlete' ? S.rows('access_log?select=at,reason&order=at.desc&limit=30') : [],
@@ -53,7 +57,7 @@ async function load() {
   for (const d of drills) x.drills.set(d.key, d);
   const old = new Set(results.map((r) => r.supersedes_id)); // the athlete also gets what was corrected
   Object.assign(x, { results: results.filter((r) => r.value !== null && !old.has(r.id)), changes, yes, log, scopes: x.role === 'athlete' ? Object.keys(AREAS) : Object.keys(AREAS).filter((s) => grants.some((g) => g.scopes.includes(s)) && yes.some((y) => y.covers.includes(s))) });
-  Object.assign(x, { entries, steps, plan: strategy ?? null, events: list });
+  Object.assign(x, { entries, steps, plan: strategy ?? null, events: list, L: await lessons });
   return x;
 }
 const events = (c) => S.rows(`competition?select=id,name,venue,starts,ends,women,men,ages,alt_starts,alt_ends,source,read_on&${c === 'M' ? 'men' : 'women'}=is.true&order=starts,name`);
@@ -100,7 +104,7 @@ function plan() {
 }
 function today() {
   const { list } = planOf(off(0)), done = X.results.filter((r) => r.day === off(0)), min = list.reduce((s, x) => s + D(x.drill_key).minutes, 0);
-  return `<div class="hero"><div class="w"><h1>${T('Today’s training', 'L’allenamento di oggi', 'El entrenamiento de hoy')}</h1><div class="figs"><div><strong>${list.length}</strong>${T('drills', 'esercizi', 'ejercicios')}</div><div><strong>${min}</strong>${T('minutes', 'minuti', 'minutos')}</div><div><strong>${done.length}</strong>${T('done', 'fatti', 'hechos')}</div></div></div></div><div class="w"><h2>${T('The session', 'La sessione', 'La sesión')}</h2><ul>${list.map((x) => { const r = done.find((y) => y.drill_key === x.drill_key); return r ? row(r) : `<li><button class="it" data-a="drill" data-k="${esc(x.drill_key)}"><span class="dot wait"></span><span><b>${nm(x.drill_key)}</b><small>${goal(x.drill_key, x.target)}</small>${from(x)}</span><span class="n"><small>${D(x.drill_key).minutes} min</small></span></button></li>`; }).join('') || `<li class="msg s">${T('Nothing planned.', 'Niente in programma.', 'Nada previsto.')}</li>`}</ul>${X.plan ? `<h2>${T('My strategy', 'La mia strategia', 'Mi estrategia')}</h2><p class="s">${T(...LEVELS[X.plan.level])}. ${T('Approved by ', 'Approvata da ', 'Aprobada por ')}${esc(who(X.plan.approved_by))}.</p>${guide(X.plan.level, X.plan.focus)}` : ''}</div>`;
+  return `<div class="hero"><div class="w"><h1>${T('Today’s training', 'L’allenamento di oggi', 'El entrenamiento de hoy')}</h1><div class="figs"><div><strong>${list.length}</strong>${T('drills', 'esercizi', 'ejercicios')}</div><div><strong>${min}</strong>${T('minutes', 'minuti', 'minutos')}</div><div><strong>${done.length}</strong>${T('done', 'fatti', 'hechos')}</div></div></div></div><div class="w"><h2>${T('The session', 'La sessione', 'La sesión')}</h2><ul>${list.map((x) => { const r = done.find((y) => y.drill_key === x.drill_key); return r ? row(r) : `<li><button class="it" data-a="drill" data-k="${esc(x.drill_key)}"><span class="dot wait"></span><span><b>${nm(x.drill_key)}</b><small>${goal(x.drill_key, x.target)}</small>${from(x)}</span><span class="n"><small>${D(x.drill_key).minutes} min</small></span></button></li>`; }).join('') || `<li class="msg s">${T('Nothing planned.', 'Niente in programma.', 'Nada previsto.')}</li>`}</ul>${X.plan ? `<h2>${T('My strategy', 'La mia strategia', 'Mi estrategia')}</h2><p class="s">${T(...LEVELS[X.plan.level])}. ${T('Approved by ', 'Approvata da ', 'Aprobada por ')}${esc(who(X.plan.approved_by))}.</p>${guide(X.plan.level, X.plan.focus)}` : ''}${less.brief()}<button class="alt" data-a="access" style="width:100%;margin-top:18px">${T('Who sees my training', 'Chi vede i miei allenamenti', 'Quién ve mis entrenamientos')}</button></div>`;
 }
 const TRAIN = ['long_game', 'wedge', 'short_game', 'putting'], lead = () => coach() && X.scopes.length === Object.keys(AREAS).length, plans = () => athlete() || lead();
 const pills = (act, o, label) => `<div class="pills" role="group" aria-label="${label}">${o.map(([v, t, on]) => `<button data-a="${act}" data-v="${v}" aria-pressed="${!!on}">${t}</button>`).join('')}</div>`;
@@ -128,7 +132,7 @@ function season() {
 }
 const looks = (l) => `<ul>${l.map((x) => `<li class="msg">${T('The operator opened the training data', 'Il gestore ha aperto i dati di allenamento', 'La administración ha abierto los datos de entrenamiento')}<small>${new Date(x.at).toLocaleString(loc(), { dateStyle: 'medium', timeStyle: 'short' })}. ${T('Reason: ', 'Motivo: ', 'Motivo: ')}${esc(x.reason)}</small></li>`).join('') || `<li class="msg s">${T('None yet.', 'Ancora nessuno.', 'Ninguna todavía.')}</li>`}</ul>`;
 function access() {
-  return `<div class="w">${head(T('Who sees my training', 'Chi vede i miei allenamenti', 'Quién ve mis entrenamientos'))}<p class="s">${T('You decide for each coach, and can change your mind at any time. Turning a coach off closes everything for that coach at once.', 'Decidi tu per ogni coach e puoi cambiare idea in qualsiasi momento. Se togli l’accesso, per quel coach si chiude subito tutto.', 'Tú decides para cada entrenador y puedes cambiar de idea en cualquier momento. Si le quitas el acceso, todo se cierra al instante para esa persona.')}</p><ul>${[...X.people].filter(([, p]) => p.coach).map(([id, p]) => { const y = X.yes.some((z) => z.coach_id === id); return `<li class="sw"><span><b>${esc(pn(p.name))}</b><br><span class="s">${Object.keys(AREAS).filter((s) => p.scopes?.includes(s)).map(area).join(', ')}</span></span><button class="${y ? 'cta' : 'alt'}" style="width:auto;margin:0;padding:0 14px" data-a="yesno" data-id="${id}" aria-pressed="${y}">${y ? T('Can see', 'Può vedere', 'Puede ver') : T('Closed', 'Chiuso', 'Cerrado')}</button></li>`; }).join('')}</ul>
+  return `<div class="w"><button class="lk" data-a="back" style="margin-top:10px">‹ ${T('Back', 'Indietro', 'Atrás')}</button>${head(T('Who sees my training', 'Chi vede i miei allenamenti', 'Quién ve mis entrenamientos'))}<p class="s">${T('You decide for each coach, and can change your mind at any time. Turning a coach off closes everything for that coach at once.', 'Decidi tu per ogni coach e puoi cambiare idea in qualsiasi momento. Se togli l’accesso, per quel coach si chiude subito tutto.', 'Tú decides para cada entrenador y puedes cambiar de idea en cualquier momento. Si le quitas el acceso, todo se cierra al instante para esa persona.')}</p><ul>${[...X.people].filter(([, p]) => p.coach).map(([id, p]) => { const y = X.yes.some((z) => z.coach_id === id); return `<li class="sw"><span><b>${esc(pn(p.name))}</b><br><span class="s">${Object.keys(AREAS).filter((s) => p.scopes?.includes(s)).map(area).join(', ')}</span></span><button class="${y ? 'cta' : 'alt'}" style="width:auto;margin:0;padding:0 14px" data-a="yesno" data-id="${id}" aria-pressed="${y}">${y ? T('Can see', 'Può vedere', 'Puede ver') : T('Closed', 'Chiuso', 'Cerrado')}</button></li>`; }).join('')}</ul>
   <h2>${T('The operator', 'Il gestore', 'La administración')}</h2><p class="s">${T('Checks that the app works. Can read results and plans, never a note, and cannot change anything. Every look is listed here.', 'Controlla che l’app funzioni. Può leggere risultati e programmi, mai una nota, e non può modificare nulla. Ogni accesso è elencato qui.', 'Comprueba que la app funciona. Puede leer resultados y planes, nunca una nota, y no puede cambiar nada. Cada consulta aparece aquí.')}</p>${looks(X.log)}</div>`;
 }
 const PEOPLE = [['allround', 'All-round coach', 'Coach generale', 'Entrenador general'], ['putting', 'Personal putting coach', 'Coach personale di putting', 'Entrenador personal de putt'], ['nationalputting', 'National team, putting', 'Nazionale, putting', 'Selección nacional, putt'], ['nationallong', 'National team, long game', 'Nazionale, gioco lungo', 'Selección nacional, juego largo'], ['mental', 'Mental coach', 'Mental coach', 'Entrenador mental'], ['ada', 'Ada, the athlete', 'Ada, l’atleta', 'Ada, la jugadora'], ['operator', 'Operator', 'Gestore', 'Administración']];
@@ -141,13 +145,13 @@ const signin = () => `<div class="w in">${head(T('Whose view do you want to open
   <ul style="margin-top:12px">${PEOPLE.map(([k, ...n]) => `<li><button class="alt" style="width:100%;margin:5px 0" data-a="as" data-k="${k}">${T(...n)}</button></li>`).join('')}</ul>${code ? `<button class="lk" data-a="newcode">${T('Use another code', 'Usa un altro codice', 'Usar otro código')}</button>` : ''}</div>`;
 const none = () => `<div class="w">${head(T('No access', 'Nessun accesso', 'Sin acceso'))}<p>${T('Nothing is visible here until the athlete says yes to you.', 'Qui non si vede nulla finché l’atleta non ti dà il consenso.', 'Aquí no se ve nada hasta que la jugadora te dé su consentimiento.')}</p></div>`;
 const locked = () => `<div class="w in">${head(T('Open the training data', 'Apri i dati di allenamento', 'Abrir los datos de entrenamiento'))}<p>${T('The athlete will see that you looked, when, and why.', 'L’atleta vedrà che hai guardato, quando e perché.', 'La jugadora verá que has consultado los datos, cuándo y por qué.')}</p><form id="look"><label for="reason">${T('Reason', 'Motivo', 'Motivo')}</label><input id="reason" minlength="5" maxlength="200" required value="${T('checking that the app works', 'controllo che l’app funzioni', 'comprobación de que la app funciona')}"><button class="cta">${T('Open', 'Apri', 'Abrir')}</button></form></div>`;
-const tabs = () => (athlete() ? [[T('Today', 'Oggi', 'Hoy'), today], [T('Results', 'Risultati', 'Resultados'), activity], [T('Plan', 'Programma', 'Plan'), plan], [T('Season', 'Stagione', 'Temporada'), season], [T('Access', 'Accessi', 'Acceso'), access]] : [[T('Activity', 'Attività', 'Actividad'), activity], [T('Plan', 'Programma', 'Plan'), plan], [T('Strategy', 'Strategia', 'Estrategia'), strategy], [T('Season', 'Stagione', 'Temporada'), season]]);
+const tabs = () => (athlete() ? [[T('Today', 'Oggi', 'Hoy'), today], [T('Results', 'Risultati', 'Resultados'), activity], [T('Plan', 'Programma', 'Plan'), plan], [T('Season', 'Stagione', 'Temporada'), season], [T('Lessons', 'Lezioni', 'Clases'), less.screen]] : [[T('Activity', 'Attività', 'Actividad'), activity], [T('Plan', 'Programma', 'Plan'), plan], [T('Strategy', 'Strategia', 'Estrategia'), strategy], [T('Season', 'Stagione', 'Temporada'), season], [T('Lessons', 'Lezioni', 'Clases'), less.screen]]);
 function draw(top) {
   document.documentElement.lang = L; $('lang').innerHTML = flags(L); $('out').textContent = T('Change person', 'Cambia persona', 'Cambiar persona'); $('out').hidden = !S.me();
   $('name').textContent = X ? (X.athlete && !athlete() ? `${pn(X.name)} · ${pn(X.athlete.name)}` : pn(X.name)) : ''; $('note').textContent = T('Test version: invented athlete and results.', 'Versione di prova: atleta e risultati inventati.', 'Versión de prueba: jugadora y resultados inventados.');
   const t = X && !X.none && !X.locked ? tabs() : null; $('bar').hidden = !t;
   if (t) { $('nav').innerHTML = t.map((x, i) => `<button data-a="tab" data-i="${i}" ${i === tab ? 'aria-current="page"' : ''}>${x[0]}</button>`).join(''); $('nav').style.gridTemplateColumns = `repeat(${t.length},1fr)`; }
-  $('m').innerHTML = !S.me() ? signin() : !X ? `<div class="w"><p style="margin-top:24px">${T('Loading…', 'Caricamento…', 'Cargando…')}</p><button class="alt" data-a="reload">${T('Try again', 'Riprova', 'Reintentar')}</button></div>` : X.none ? none() : X.locked ? locked() : view ? drill(view) : t[tab][1]();
+  $('m').innerHTML = !S.me() ? signin() : !X ? `<div class="w"><p style="margin-top:24px">${T('Loading…', 'Caricamento…', 'Cargando…')}</p><button class="alt" data-a="reload">${T('Try again', 'Riprova', 'Reintentar')}</button></div>` : X.none ? none() : X.locked ? locked() : view === '@access' ? access() : view ? drill(view) : t[tab][1]();
   if (top) scrollTo(0, 0);
 }
 const failed = (e) => { if (e.code === 'signin') { X = null; why = ''; } say(T(...(e.code === 'signin' ? ['Please sign in again.', 'Accedi di nuovo.', 'Vuelve a entrar.'] : WHY[e.code] ?? WHY.server)) + (WHY[e.code] || e.code === 'signin' ? '' : ` (${e.code ?? e.name}${e.status ? ` ${e.status}` : ''}: ${String(e.message).slice(0, 80)})`)); console.error(e); draw(); };
@@ -158,7 +162,9 @@ const change = (k, action, target, reason) => save(() => S.add('plan_change', { 
 const result = (r, value) => save(() => S.add('training_result', { athlete_id: X.athlete.id, day: r.day, drill_key: r.drill_key, value, supersedes_id: r.id ?? null, created_by: X.me }), value === null ? T('Result deleted.', 'Risultato eliminato.', 'Resultado eliminado.') : T('Saved.', 'Salvato.', 'Guardado.'));
 const planned = (k) => planOf(off(sel)).list.find((x) => x.drill_key === k), find = (id) => X.results.find((r) => r.id === id);
 const now = () => draft ?? { level: X.plan?.level ?? null, focus: X.plan?.focus ?? weakest(X.results.filter((r) => r.day >= off(-13)), TRAIN).map((x) => x.s) };
+const less = screens({ T, esc, area, cap, fmt, loc, key, at, off, head, pills, who, pn, S, save, say, draw, $, X: () => X });
 const A = {
+  ...less.A, access: () => { view = '@access'; draw(true); },
   tab: (d) => { tab = +d.i; view = ask = null; draw(true); }, drill: (d) => { view = d.k; draw(true); }, back: () => { view = null; draw(); }, day: (d) => { sel = +d.o; ask = null; draw(); }, cancel: () => { ask = null; draw(); }, reload: () => refresh(true),
   toplan: (d) => { view = null; tab = 1; draw(true); const s = $('add'); if (s && [...s.options].some((o) => o.value === d.k)) s.value = d.k; },
   t: (d) => { const x = planned(d.k), t = (ask?.k === d.k && ask.act === 'set' ? ask.t : x.target) + +d.d; if (t < 0 || t > 999) return; const w = $('why')?.value; ask = { k: d.k, t, act: 'set' }; draw(); if (w && $('why')) $('why').value = w; },
@@ -184,7 +190,7 @@ const A = {
 };
 document.addEventListener('click', async (e) => {
   const l = e.target.closest('[data-lang]')?.dataset.lang; if (l) { L = l; try { localStorage.setItem('tfcoach-lang', L); } catch { /* this visit only */ } return draw(); }
-  if (e.target.closest('#out')) { X = view = ask = draft = null; why = ''; tab = 0; sel = 1; busy = false; S.signOut(); return draw(true); }
+  if (e.target.closest('#out')) { X = view = ask = draft = null; less.reset(); why = ''; tab = 0; sel = 1; busy = false; S.signOut(); return draw(true); }
   const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a](b.dataset);
 });
 document.addEventListener('submit', async (e) => {
