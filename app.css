@@ -10,7 +10,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding-top
 header b{font-weight:800;font-size:18px}
 button{font:inherit;color:inherit;background:none;border:0;min-height:44px;cursor:pointer}
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--flag);outline-offset:-3px}
-#lang{padding:0 14px;border:1px solid #ffffff66;border-radius:22px;font-weight:600;font-size:14px}
+#lang{display:flex;margin-right:-7px}#lang button{width:46px;padding:0;display:grid;place-items:center}#lang svg{width:30px;height:20px;border-radius:4px;opacity:.6}#lang [aria-pressed=true] svg{opacity:1;box-shadow:0 0 0 2px var(--head),0 0 0 4px #fff}
 .note{background:var(--head);color:#cfe3d8;font-size:13px;margin:0}
 .note span{display:block;max-width:640px;margin:auto;padding:6px 18px 12px}
 .hero{background:var(--head);color:#fff;margin-inline:calc(50% - 50vw);padding:8px max(18px,calc(50vw - 302px)) 22px!important}

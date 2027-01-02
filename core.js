@@ -9,6 +9,14 @@ export const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStar
 export const toDate = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12); };
 export const shift = (k, n) => { const d = toDate(k); d.setDate(d.getDate() + n); return key(d); };
 
+/** A text in the language asked for. Entries saved before a language existed find it through their English original. */
+const known = new Map();
+export function learn(o) {
+  if (Array.isArray(o)) o.forEach(learn);
+  else if (isObj(o)) { if ('en' in o) known.set(JSON.stringify(o.en), o); else Object.values(o).forEach(learn); }
+}
+export const tr = (o, L) => (isObj(o) ? o[L] ?? known.get(JSON.stringify(o.en))?.[L] ?? o.en : o);
+
 /** The library: the drills shipped with the app, with her and the coach's changes on top. */
 export function library(shipped, changes) {
   const out = shipped.map((d) => {
@@ -180,9 +188,9 @@ export function summary(s, from, to, L, w) {
   for (const k of [...days].filter((d) => d >= from && d <= to).sort()) {
     const d = s.days[k], lines = [];
     for (const r of live(s).filter((x) => x.date === k && x.done)) {
-      const n = r.name[L] ?? r.name.en;
+      const n = tr(r.name, L);
       let t = r.score === null ? w.marked : !hasTarget(r) ? `${r.score} (${w.noT.toLowerCase()})` : `${r.score} (${w.target.toLowerCase()} ${r.target}, ${meets(r) ? w.hit.toLowerCase() : w.miss.toLowerCase()})`;
-      if (r.rule === 'ones') t += r.seq.opts.filter((o) => o.v !== 1).map((o) => `, ${o[L].toLowerCase()} ${r.shots.filter((x) => x === o.v).length}`).join('');
+      if (r.rule === 'ones') t += r.seq.opts.filter((o) => o.v !== 1).map((o) => `, ${String(tr(o, L)).toLowerCase()} ${r.shots.filter((x) => x === o.v).length}`).join('');
       lines.push(`- ${n}: ${t}`);
     }
     for (const t of d?.tasks ?? []) {
