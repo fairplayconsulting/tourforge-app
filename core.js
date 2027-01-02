@@ -173,7 +173,8 @@ export function restore(s, text) {
   return { ...s, results: [...results.values()], days: join(s.days, b.days), drills: join(s.drills, b.drills), history: b.history ? later(s.history, b.history) : s.history ?? null };
 }
 
-/** Plain text for the coach. */
+/** Plain text for the coach: scores and measured answers. What she writes in her own words (the daily note and the
+ *  open questions) is private and stays on the phone. */
 export function summary(s, from, to, L, w) {
   const out = [], days = new Set([...Object.keys(s.days), ...live(s).map((r) => r.date)]);
   for (const k of [...days].filter((d) => d >= from && d <= to).sort()) {
@@ -185,10 +186,9 @@ export function summary(s, from, to, L, w) {
       lines.push(`- ${n}: ${t}`);
     }
     for (const t of d?.tasks ?? []) {
-      const v = Object.entries(t.values).filter(([, x]) => x).map(([f, x]) => (f ? `${f}: ${x}` : x));
+      const v = Object.entries(t.values).filter(([f, x]) => f && x).map(([f, x]) => `${f}: ${x}`);
       if (v.length) lines.push(`- ${t.text}: ${v.join(', ')}`);
     }
-    if (d?.keep) lines.push(`- ${w.keep}: ${d.keep}`);
     if (lines.length) out.push([w.day(toDate(k)) + (d?.title ? `, ${d.title}` : ''), ...lines].join('\n'));
   }
   return out.join('\n\n');

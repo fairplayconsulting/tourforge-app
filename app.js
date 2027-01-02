@@ -3,7 +3,7 @@ import { unpack } from './unpack.js';
 import { W } from './words.js';
 import { DRILLS } from './drills.js';
 const $ = (i) => document.getElementById(i), main = document.querySelector('main'), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const VERSION = '6', BUILD = '0cb0466c8836';
+const VERSION = '7', BUILD = 'e68ce68e846a';
 const KEY = 'tourforge', now = () => new Date().toISOString(), today = () => C.key(new Date()), uid = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let S = C.empty(), L = /^it/.test(navigator.language) ? 'it' : 'en', day = today(), week = today(), from = 'today', say = '', sure = false, all = false, next = '', typed = false, fresh = false, pick = null, gone = null, LIB = [];
 const fail = (m) => { $('fail').textContent = m; $('fail').hidden = !m; };
