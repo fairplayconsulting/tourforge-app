@@ -55,6 +55,7 @@ nav button[aria-current=page]{color:var(--green)}nav svg{width:24px;height:24px;
 .now{font-size:34px;font-weight:800;line-height:1.1;margin:22px 0 0}
 .balls{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;min-height:28px}.balls i{font-style:normal;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:600;border:2px solid var(--line)}
 .balls .y{background:var(--green);border-color:var(--green);color:var(--bg)}.balls .n{border-color:var(--flag);color:var(--flag)}
+.balls.tap{gap:8px}.balls.tap button{width:46px;height:46px;border-radius:50%;font-size:17px;font-weight:800;border:2px solid var(--line);padding:0}.balls.tap .y{border-color:var(--green)}.balls.tap .n{border-color:var(--flag)}.balls.tap [aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}
 .link{color:var(--green);font-weight:600;padding:0 14px 0 0}.result{border-radius:14px;background:var(--bar);border:1px solid var(--line);padding:16px;margin:16px 0}
 .result strong{display:block;font-size:44px;line-height:1;font-weight:800;margin-bottom:6px}
 ol{padding-left:22px;margin:6px 0 0}ol li{padding:4px 0}

@@ -40,6 +40,17 @@ export function enter(r, value, at) {
   const shots = r.seq ? [...r.shots, value] : [];
   return settle({ ...r, shots, at }, true);
 }
+/** Corrects one ball of any result, finished or not; without a value the ball is taken out. The target stays as it was.
+ *  A run that is now complete earlier ends there; one that is broken, or a ball short, is open again. */
+export function fix(r, i, value, at) {
+  if (!(i >= 0 && i < r.shots.length)) return r;
+  let shots = value === undefined ? r.shots.filter((_, k) => k !== i) : r.shots.map((x, k) => (k === i ? value : x));
+  const n = r.seq?.streak, end = n ? shots.findIndex((_, k) => tail(shots.slice(0, k + 1)) >= n) : -1;
+  if (end >= 0) shots = shots.slice(0, end + 1);
+  return settle({ ...r, shots, at }, true);
+}
+/** Deletes a result: the scores go, and an empty marker stays so that an older backup cannot bring them back. */
+export const erase = (r, at) => ({ id: r.id, date: r.date, drill: r.drill, name: {}, shots: [], score: null, done: false, removed: true, at });
 export const undo = (r, at) => settle({ ...r, shots: r.shots.slice(0, -1), at }, false);
 function settle(r, entered) {
   const q = r.seq, s = r.shots;
@@ -54,6 +65,8 @@ export const best = (low, a) => (low ? Math.min(...a) : Math.max(...a));
 
 export const live = (s) => s.results.filter((r) => !r.removed);
 export const current = (s, date, drill) => live(s).filter((r) => r.date === date && r.drill === drill).at(-1);
+/** Every result of one drill, the newest first, unfinished ones included. */
+export const attempts = (s, drill) => live(s).filter((r) => r.drill === drill && (r.done || r.shots.length)).reverse().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 export const history = (s, drill) => live(s).filter((r) => r.drill === drill && r.done && r.score !== null)
   .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 

@@ -3,9 +3,9 @@ import { unpack } from './unpack.js';
 import { W } from './words.js';
 import { DRILLS } from './drills.js';
 const $ = (i) => document.getElementById(i), main = document.querySelector('main'), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const VERSION = '5', BUILD = 'f16eccc2af7f';
+const VERSION = '6', BUILD = '0cb0466c8836';
 const KEY = 'tourforge', now = () => new Date().toISOString(), today = () => C.key(new Date()), uid = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-let S = C.empty(), L = /^it/.test(navigator.language) ? 'it' : 'en', day = today(), week = today(), from = 'today', say = '', sure = false, all = false, next = '', typed = false, fresh = false, LIB = [];
+let S = C.empty(), L = /^it/.test(navigator.language) ? 'it' : 'en', day = today(), week = today(), from = 'today', say = '', sure = false, all = false, next = '', typed = false, fresh = false, pick = null, gone = null, LIB = [];
 const fail = (m) => { $('fail').textContent = m; $('fail').hidden = !m; };
 try {
   L = localStorage.getItem(KEY + '-lang') || L;
@@ -35,6 +35,12 @@ const put = (r) => { const i = S.results.findIndex((x) => x.id === r.id); i < 0 
 const listed = (k) => [...new Set([...plan(k).drills, ...C.live(S).filter((r) => r.date === k && (r.done || r.shots.length)).map((r) => r.drill)])].filter(drill);
 const fin = (k, id) => !!C.current(S, k, id)?.done, mins = (a) => a.reduce((n, i) => n + drill(i).min, 0);
 const fig = (v, l) => `<div><strong>${v}</strong>${l}</div>`, short = (k) => C.toDate(k).toLocaleDateString(W[L].loc, { weekday: 'short', day: 'numeric', month: 'short' });
+// One ball on the screen, and whether it was a good one.
+const right = (q, x) => (q.good ? x <= q.good : x === 1);
+const mark = (q, r, x) => (q.points ? (x > 0 ? '+1' : x < 0 ? '−1' : 0) : r.rule === 'saves' ? (right(q, x) ? '✓' : '✗') : q.ball && !r.done ? x - 1 : q.hole ? x : right(q, x) ? '✓' : '✗');
+const where = (t, q, i, tx = (o) => o?.[L] ?? o) => (!q.stations ? `${t.ball} ${i + 1}` : q.hole ? `${q.ball ? t.ball : t.hole} ${i + 1}` : q.each === 1 ? tx(q.stations[i]) : `${tx(q.stations[Math.floor(i / q.each)])}, ${t.ball} ${(i % q.each) + 1}`);
+const byId = (id) => C.live(S).find((r) => r.id === id);
+const undone = (t) => (gone ? `<p class="say" role="status" style="margin-top:14px">${t.fxGone} <button class="link" type="button" data-a="bring">${t.fxBring}</button></p>` : '');
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const stale = () => C.live(S).some((r) => r.done && r.at > (S.backupAt ?? '')) && (!S.backupAt || Date.now() - Date.parse(S.backupAt) > 3 * 864e5);
 
@@ -82,7 +88,7 @@ const V = {
     const mine = S.history ? `<div><button class="cta" type="button" data-go="rounds">${t.rndL}</button></div>` : '', P = LIB.map((d) => ({ d, h: C.history(S, d.id) })).filter((x) => x.h.length);
     if (!P.length) return `<section><div class="hero"><h1>${t.pNone}</h1></div><p style="margin-top:20px">${t.pNoneSub}</p>${mine}</section>`;
     return `<section><div class="hero"><h1>${t.pT(P.filter((x) => C.hasTarget(x.h.at(-1)) && C.meets(x.h.at(-1))).length, P.filter((x) => C.hasTarget(x.h.at(-1))).length)}</h1></div><p class="soft" style="margin-top:16px">${t.pSub}</p><ul class="bm">${P.map(({ d, h }) => { const a = h.map((r) => r.score), n = h.at(-1), w = 300, has = C.hasTarget(n), lo = Math.min(...a, ...(has ? [n.target] : [])), hi = Math.max(...a, ...(has ? [n.target] : [])), Y = (v) => { const k = (v - lo) / (hi - lo || 1); return 8 + (d.low ? k : 1 - k) * 42; }, X = (i) => (a.length === 1 ? w / 2 : 6 + (i * (w - 12)) / (a.length - 1));
-      return `<li><div class="row"><b>${esc(d.name[L])}</b><em class="${has ? (C.meets(n) ? 'up' : 'down') : ''}">${has ? (C.meets(n) ? t.onT : t.offT) : t.noT}</em></div><svg class="spark" viewBox="0 0 ${w} 58" preserveAspectRatio="none" role="img" aria-label="${a.join(', ')}">${has ? `<line x1="0" x2="${w}" y1="${Y(n.target)}" y2="${Y(n.target)}" stroke="var(--flag)" stroke-width="2" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>` : ''}${a.length === 1 ? `<line x1="${w / 2 - 4}" x2="${w / 2 + 4}" y1="${Y(a[0])}" y2="${Y(a[0])}" stroke="var(--green)" stroke-width="7" vector-effect="non-scaling-stroke"/>` : `<polyline points="${a.map((v, i) => `${X(i)},${Y(v)}`).join(' ')}" fill="none" stroke="var(--green)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`}</svg><div class="vals"><span>${t.last} ${n.score} · ${t.best} ${C.best(d.low, a)}${d.low ? ` · ${t.lower}` : ''}</span><span>${has ? `${t.target.toLowerCase()} ${n.target}` : ''}</span></div></li>`; }).join('')}</ul>${mine}</section>`;
+      return `<li><div class="row"><button class="link" type="button" style="text-align:left" data-go="drill-${esc(d.id)}">${esc(d.name[L])} ›</button><em class="${has ? (C.meets(n) ? 'up' : 'down') : ''}">${has ? (C.meets(n) ? t.onT : t.offT) : t.noT}</em></div><svg class="spark" viewBox="0 0 ${w} 58" preserveAspectRatio="none" role="img" aria-label="${a.join(', ')}">${has ? `<line x1="0" x2="${w}" y1="${Y(n.target)}" y2="${Y(n.target)}" stroke="var(--flag)" stroke-width="2" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>` : ''}${a.length === 1 ? `<line x1="${w / 2 - 4}" x2="${w / 2 + 4}" y1="${Y(a[0])}" y2="${Y(a[0])}" stroke="var(--green)" stroke-width="7" vector-effect="non-scaling-stroke"/>` : `<polyline points="${a.map((v, i) => `${X(i)},${Y(v)}`).join(' ')}" fill="none" stroke="var(--green)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`}</svg><div class="vals"><span>${t.last} ${n.score} · ${t.best} ${C.best(d.low, a)}${d.low ? ` · ${t.lower}` : ''}</span><span>${has ? `${t.target.toLowerCase()} ${n.target}` : ''}</span></div></li>`; }).join('')}</ul>${mine}</section>`;
   },
   rounds(t) {
     const h = S.history, f = h.form, w = 300, lo = Math.min(...f.map((x) => x.v)), hi = Math.max(...f.map((x) => x.v)), X = (i) => 6 + (i * (w - 12)) / Math.max(1, f.length - 1), Y = (v) => 8 + (1 - (v - lo) / (hi - lo || 1)) * 62;
@@ -112,7 +118,7 @@ const V = {
   drill(t, id) {
     const d = drill(id), r = C.current(S, day, id), q = C.entries(r, d), v = r?.shots ?? [], l = listed(day), nx = l[l.indexOf(id) + 1], tx = (o) => o?.[L] ?? o;
     const after = nx ? `<button class="cta" type="button" data-go="drill-${esc(nx)}">${t.next}</button>` : `<button class="cta" type="button" data-go="today">${t.finish}</button>`;
-    const good = (x) => (q.good ? x <= q.good : x === 1), balls = !q || q.num ? '' : `<div class="balls">${v.map((x) => `<i class="${good(x) ? 'y' : 'n'}">${q.points ? (x > 0 ? '+1' : x < 0 ? '−1' : 0) : r.rule === 'saves' ? (good(x) ? '✓' : '✗') : q.ball && !r.done ? x - 1 : q.hole ? x : good(x) ? '✓' : '✗'}</i>`).join('')}${q.stations ? '<i></i>'.repeat(Math.max(0, C.size(q) - v.length)) : ''}</div>`;
+    const balls = !q || q.num ? '' : `<div class="balls">${v.map((x) => `<i class="${right(q, x) ? 'y' : 'n'}">${mark(q, r, x)}</i>`).join('')}${q.stations ? '<i></i>'.repeat(Math.max(0, C.size(q) - v.length)) : ''}</div>`;
     const un = `<button class="link" type="button" data-a="undo">${t.undo}</button>`, more = `<button class="link" type="button" data-a="again">${t.again}</button>`; let h;
     if (r?.done) {
       const old = C.history(S, id).filter((x) => x.id !== r.id).map((x) => x.score), nb = r.score !== null && old.length && (d.low ? r.score < C.best(1, old) : r.score > C.best(0, old));
@@ -123,9 +129,19 @@ const V = {
       const at = q.stations ? (q.hole ? `${q.ball ? t.ball[0].toUpperCase() + t.ball.slice(1) : t.hole} ${v.length + 1}` : tx(q.stations[Math.floor(v.length / q.each)])) : `${C.streak(v)} ${t.of} ${q.streak} ${t.row}`, sub = q.stations ? (q.hole || q.each === 1 ? '' : `${t.ball} ${(v.length % q.each) + 1} ${t.of} ${q.each}`) : `${t.ball} ${v.length + 1}`;
       h = `<p class="now" aria-live="polite">${esc(at)}</p><p class="soft">${sub || '&nbsp;'}</p><div class="pad">${q.opts.map((o) => `<button type="button" data-a="shot" data-v="${o.v}">${esc(o[L])}</button>`).join('')}</div>${balls}${v.length ? un : ''}`;
     }
-    const s = short(day), on = plan(day).drills.includes(id);
-    return `<section><div><button class="link" type="button" data-go="${from}">‹ ${t.back}</button></div><h1 style="font-size:32px;line-height:1.08;font-weight:800;margin:0 0 4px">${esc(d.name[L])}</h1><p class="soft">${esc(s)} · ${d.min} ${t.min}${goal(d) ? ` · ${t.target.toLowerCase()}: ${esc(goal(d))}` : ''}</p><div>${h}</div><h2>${t.how}</h2><div><ol>${d.how[L].map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="coach">${d.state === 1 ? t.ok : t.own[d.owner] ?? t.own.tourforge}</div>
-    <p style="margin:10px 0 0"><button class="link" type="button" data-a="plan-day">${esc(on ? t.drop(s) : t.add(s))}</button><button class="link" type="button" data-go="edit-${esc(id)}">${t.edit}</button></p></div></section>`;
+    const s = short(day), on = plan(day).drills.includes(id), H = C.attempts(S, id), now1 = r && (r.done || v.length) ? `<button class="link" type="button" data-go="result-${esc(r.id)}">${t.fxL}</button>` : '';
+    const mine = H.length ? `<h2>${t.fxAll}</h2><p class="soft">${t.fxAllSub}</p><ul class="list">${(all ? H : H.slice(0, 5)).map((x) => `<li><button class="item" type="button" style="grid-template-columns:1fr auto" data-go="result-${esc(x.id)}"><span><b>${esc(short(x.date))}</b><small>${!x.done ? t.fxOpen : x.score !== null && C.hasTarget(x) ? `${C.meets(x) ? t.hit : t.miss} · ${t.target.toLowerCase()} ${x.target}` : ''}</small></span><span class="r">${!x.done ? '–' : x.score ?? '✓'} <span class="soft" aria-hidden="true">›</span></span></button></li>`).join('')}</ul>${all || H.length <= 5 ? '' : `<button class="more" type="button" data-a="all">${t.fxMore(H.length)}</button>`}` : '';
+    return `<section><div><button class="link" type="button" data-go="${from}">‹ ${t.back}</button></div><h1 style="font-size:32px;line-height:1.08;font-weight:800;margin:0 0 4px">${esc(d.name[L])}</h1><p class="soft">${esc(s)} · ${d.min} ${t.min}${goal(d) ? ` · ${t.target.toLowerCase()}: ${esc(goal(d))}` : ''}</p>${undone(t)}<div>${h}${now1}</div>${r?.done ? mine : ''}<h2>${t.how}</h2><div><ol>${d.how[L].map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="coach">${d.state === 1 ? t.ok : t.own[d.owner] ?? t.own.tourforge}</div>
+    <p style="margin:10px 0 0"><button class="link" type="button" data-a="plan-day">${esc(on ? t.drop(s) : t.add(s))}</button><button class="link" type="button" data-go="edit-${esc(id)}">${t.edit}</button></p></div>${r?.done ? '' : mine}</section>`;
+  },
+  // One result, of any day: change any ball, or the score, or delete it.
+  result(t, id) {
+    const r = byId(id), d = drill(r.drill), q = d ? C.entries({ ...r, done: false }, d) : r.seq, v = r.shots, tx = (o) => o?.[L] ?? o, i = pick ?? (r.done ? null : v.length);
+    const head = r.done ? `<div class="result"><strong>${r.score ?? '✓'}</strong>${r.score === null ? t.marked : C.hasTarget(r) ? `<b class="${C.meets(r) ? 'up' : 'down'}">${C.meets(r) ? t.hit : t.miss}</b> · ${t.target.toLowerCase()} ${r.target}` : t.noT}</div>` : `<div class="result"><b>${t.fxOpen}</b><br><span class="soft">${t.fxOpenSub}</span></div>`;
+    const pad = (k) => `<p class="now" style="font-size:24px" aria-live="polite">${esc(where(t, q, k)).replace(/^./, (c) => c.toUpperCase())}</p><p class="soft">${k < v.length ? t.fxWas(esc(tx(q.opts.find((o) => o.v === v[k])) ?? v[k])) : t.fxNext}</p><div class="pad">${q.opts.map((o) => `<button type="button" data-a="fix" data-i="${k}" data-v="${o.v}">${esc(o[L])}</button>`).join('')}</div>${k < v.length ? `<button class="link danger" type="button" data-a="fix" data-i="${k}">${t.fxOut}</button>` : ''}`;
+    const body = !q ? '' : q.num ? `<form id="rForm"><label for="rScore">${esc(tx(q.ask) ?? t.total)}</label><input id="rScore" type="number" ${q.min < 0 ? '' : 'inputmode="numeric"'} min="${q.min ?? 0}" max="${q.num}" step="1" required value="${v[0] ?? ''}"><button class="cta">${t.fxSave}</button></form>`
+      : `<h2>${t.fxT}</h2><p class="soft">${t.fxSub}</p><div class="balls tap">${v.map((x, k) => `<button type="button" data-a="pick" data-i="${k}" class="${right(q, x) ? 'y' : 'n'}" aria-pressed="${k === pick}" aria-label="${esc(`${where(t, q, k)}: ${tx(q.opts.find((o) => o.v === x)) ?? x}`)}">${mark(q, { ...r, done: false }, x)}</button>`).join('')}</div>${i === null ? '' : pad(i)}`;
+    return `<section><div><button class="link" type="button" data-go="drill-${esc(r.drill)}">‹ ${t.back}</button></div><h1 style="font-size:32px;line-height:1.08;font-weight:800;margin:0 0 4px">${esc(tx(r.name))}</h1><p class="soft">${esc(short(r.date))}</p><p class="say" role="status">${esc(say)}</p><div>${head}${body}<button class="link danger" type="button" data-a="erase" style="display:block;margin-top:22px">${t.fxDel}</button></div></section>`;
   },
   edit(t, id) {
     const d = id === 'new' ? null : drill(id), n = !d || d.own;
@@ -136,14 +152,15 @@ const V = {
   },
 };
 const ICON = { today: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>', week: '<path d="M4 6h16v14H4zM4 11h16M8 3v4M16 3v4"/>', library: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>', progress: '<path d="M7 21V3l11 4.5L7 12M4 21h7"/>', data: '<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>' };
-function route() { const h = location.hash.slice(1), i = h.indexOf('-'), a = i < 0 ? h : h.slice(0, i), b = h.slice(i + 1); if (a === 'drill' && drill(b)) return ['drill', b]; if (a === 'edit' && (b === 'new' || drill(b))) return ['edit', b]; return [h in ICON || (h === 'rounds' && S.history) || (h === 'course' && S.history?.course && C.phase(S.history, day) !== 'play') ? h : 'today']; }
+function route() { const h = location.hash.slice(1), i = h.indexOf('-'), a = i < 0 ? h : h.slice(0, i), b = h.slice(i + 1); if (a === 'drill' && drill(b)) return ['drill', b]; if (a === 'edit' && (b === 'new' || drill(b))) return ['edit', b]; if (a === 'result' && byId(b)) return ['result', b]; return [h in ICON || (h === 'rounds' && S.history) || (h === 'course' && S.history?.course && C.phase(S.history, day) !== 'play') ? h : 'today']; }
 function draw() {
-  LIB = C.library(DRILLS, S.drills); const t = W[L], [v, id] = route(); if (['today', 'library', 'rounds'].includes(v)) from = v;
+  LIB = C.library(DRILLS, S.drills); const t = W[L], [v, id] = route(); if (['today', 'library', 'progress', 'rounds'].includes(v)) from = v;
   document.documentElement.lang = L; $('lang').textContent = t.other; main.innerHTML = V[v](t, id);
   $('tabs').innerHTML = Object.keys(ICON).map((k) => `<button type="button" data-go="${k}" ${k === (v in ICON ? v : v === 'course' ? 'today' : from === 'rounds' ? 'progress' : from) ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${t.tabs[k]}</button>`).join('');
 }
+let bring = null;
 const go = (h) => { if (location.hash === '#' + h) { draw(); scrollTo(0, 0); } else location.hash = h; };
-addEventListener('hashchange', () => { say = next; next = ''; sure = all = typed = false; draw(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { say = next; next = ''; sure = all = typed = false; pick = null; gone = bring; bring = null; draw(); scrollTo(0, 0); });
 $('lang').onclick = () => { L = L === 'it' ? 'en' : 'it'; try { localStorage.setItem(KEY + '-lang', L); } catch {} draw(); };
 let seen = today(); document.addEventListener('visibilitychange', () => { const k = today(); if (!document.hidden && k !== seen) { if (day === seen) day = k; if (week === seen) week = k; seen = k; draw(); } });
 
@@ -181,19 +198,28 @@ const A = {
   start: () => { const i = listed(day).find((x) => !fin(day, x)); if (i) go('drill-' + i); },
   shot: (b) => entry(+b.v), mark: () => entry(1),
   undo: () => { put(C.undo(C.current(S, day, cur()), now())); draw(); },
+  pick: (b) => { pick = pick === +b.i ? null : +b.i; say = ''; draw(); },
+  fix: (b) => { correct(C.fix, +b.i, b.v === undefined ? undefined : +b.v); },
+  erase: () => { const r = byId(route()[1]); bring = r; day = r.date; put(C.erase(r, now())); go('drill-' + r.drill); },
+  bring: () => { const r = gone; gone = null; put({ ...r, at: now() }); draw(); },
   again: () => { put(C.start(drill(cur()), day, uid(), now())); draw(); },
   'plan-day': () => { const id = cur(), d = plan(day).drills; change(day, { drills: d.includes(id) ? d.filter((x) => x !== id) : [...d, id] }); draw(); },
   reset: () => { const id = cur(), own = drill(id).own; if (own) S.drills[id] = { ...S.drills[id], removed: true, at: now() }; else { delete S.drills[id]; } save(); go(own ? 'library' : 'drill-' + id); },
   backup, coach, paste: pasteIn,
   wipe: () => { if (!sure) { sure = true; const b = main.querySelector('[data-a=wipe]'); b.textContent = W[L].xSure; return; } sure = false; S = C.empty(); try { for (const k of Object.keys(localStorage)) if (k.startsWith(KEY) && k !== KEY + '-lang') localStorage.removeItem(k); } catch {} day = week = today(); shown(W[L].xDone); },
 };
-function entry(v) { const id = cur(), d = drill(id); put(C.enter(C.current(S, day, id) ?? C.start(d, day, uid(), now()), v, now())); draw(); }
+function correct(f, i, v) {
+  const r = byId(route()[1]), next1 = i === r.shots.length;
+  put(next1 ? C.enter(r, v, now()) : f(r, i, v, now())); pick = null; typed = false; say = W[L].fxDone; draw();
+}
+function entry(v) { gone = null; const id = cur(), d = drill(id); put(C.enter(C.current(S, day, id) ?? C.start(d, day, uid(), now()), v, now())); draw(); }
 document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.go) go(b.dataset.go); else if (b.dataset.a) A[b.dataset.a](b.dataset); });
 main.addEventListener('paste', (e) => { if (e.target.id !== 'planText') return; const text = e.clipboardData?.getData('text/plain'); if (text) { e.preventDefault(); load(text); } });
-main.addEventListener('input', (e) => { const x = e.target; typed ||= x.id === 'nScore'; if (x.id === 'keep') change(day, { keep: x.value }); else if (x.dataset.task) { const ts = structuredClone(plan(day).tasks); ts[+x.dataset.task].values[x.dataset.f] = x.value; change(day, { tasks: ts }); } });
+main.addEventListener('input', (e) => { const x = e.target; typed ||= x.id === 'nScore' || x.id === 'rScore'; if (x.id === 'keep') change(day, { keep: x.value }); else if (x.dataset.task) { const ts = structuredClone(plan(day).tasks); ts[+x.dataset.task].values[x.dataset.f] = x.value; change(day, { tasks: ts }); } });
 main.addEventListener('change', async (e) => { const x = e.target; if (x.type !== 'file' || !x.files[0]) return; const text = await x.files[0].text(); if (x.id === 'planFile') load(text); else attempt(() => { S = C.restore(S, text); }, () => W[L].restored); });
 main.addEventListener('submit', (e) => {
-  e.preventDefault(); if (e.target.id === 'nForm') return entry(Number($('nScore').value));
+  e.preventDefault(); if (e.target.id === 'nForm') { typed = false; return entry(Number($('nScore').value)); }
+  if (e.target.id === 'rForm') return correct(C.fix, 0, Number($('rScore').value));
   const id = cur() === 'new' ? 'own-' + uid() : cur(), d = drill(id), own = !d || d.own, name = $('fName').value.trim(), how = $('fHow').value.split('\n').map((x) => x.trim()).filter(Boolean); if (!name || !how.length) return;
   const m = { ...S.drills[id], area: $('fArea').value, min: +$('fMin').value, state: +$('fState').value, v: (d?.v ?? 0) + 1, at: now() };
   if (own) { const of = +$('fOf').value; Object.assign(m, { own: true, owner: 'tourforge', name: { en: name, it: name }, how: { en: how, it: how }, seq: { num: of }, score: 'sum', low: false, target: Math.min(+$('fTarget').value, of) }); }
