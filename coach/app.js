@@ -1,12 +1,14 @@
 // The coaches' side of TourForge, on the database's own answers. What a person may see is decided by the database.
-import * as S from './api.js?v=654afe235f';
-import { GOALS } from './goals.js?v=654afe235f';
-import { LANGS, first, flags } from './flags.js?v=654afe235f';
+import * as S from './api.js?v=137ff15c9d';
+import { GOALS } from './goals.js?v=137ff15c9d';
+import { LEVELS, RULES, TIPS, STEPS, AGES, weakest } from './season.js?v=137ff15c9d';
+import { LANGS, first, flags } from './flags.js?v=137ff15c9d';
 const { AREAS } = S, $ = (i) => document.getElementById(i), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-let L = first(navigator.language), tab = 0, view = null, sel = 1, ask = null, X = null, busy = false, why = '';
+let L = first(navigator.language), tab = 0, view = null, sel = 1, ask = null, X = null, busy = false, why = '', mon = new Date().getFullYear() === 2027 ? new Date().getMonth() : 0, draft = null;
 try { const l = localStorage.getItem('tfcoach-lang'); if (LANGS.includes(l)) L = l; } catch { /* default */ }
 const T = (en, it, es) => ({ it, es })[L] ?? en, loc = () => ({ it: 'it-IT', es: 'es-ES' })[L] ?? 'en-GB', area = (s) => T(...AREAS[s]), cap = (s) => s[0].toUpperCase() + s.slice(1);
 const WHY = { offline: ['No connection. Nothing was saved.', 'Nessuna connessione. Nulla è stato salvato.', 'Sin conexión. No se ha guardado nada.'], 42501: ['The database refused this: you have no access to it.', 'Il database ha rifiutato: non hai accesso.', 'La base de datos lo ha rechazado: no tienes acceso.'], TF003: ['Not accepted: say why, or check the value.', 'Non accettato: spiega perché o controlla il valore.', 'No aceptado: explica por qué o revisa el valor.'],
+  TF007: ['Not possible: this competition is not open to this player.', 'Non possibile: questa gara non è aperta a questa giocatrice.', 'No es posible: esta competición no está abierta a esta jugadora.'],
   invalid_credentials: ['This test code is not right. Enter it again.', 'Il codice di prova non è giusto. Inseriscilo di nuovo.', 'El código de prueba no es correcto. Escríbelo de nuevo.'],
   server: ['Something went wrong. Try again.', 'Qualcosa non ha funzionato. Riprova.', 'Algo ha fallado. Inténtalo de nuevo.'] };
 const say = (x) => { $('say').textContent = x; clearTimeout(say.t); say.t = setTimeout(() => { $('say').textContent = ''; }, 7000); };
@@ -25,32 +27,36 @@ const nm = (k) => esc(T(D(k).name_en, D(k).name_it, GOALS[k]?.[8] ?? D(k).name_e
 const athlete = () => X.role === 'athlete', admin = () => X.role === 'admin', coach = () => X.role === 'coach';
 
 async function load() {
-  const me = S.me(), [[self], [a]] = await Promise.all([S.rows(`app_user?select=id,display_name,is_admin&id=eq.${me}`), S.rows('athlete?select=id,display_name&limit=1')]);
+  const me = S.me(), [[self], [a]] = await Promise.all([S.rows(`app_user?select=id,display_name,is_admin&id=eq.${me}`), S.rows('athlete?select=id,display_name,category&limit=1')]);
   if (!self) throw new S.Fail('signin');
   const mine = !!a && await S.rpc('i_am_athlete', { a: a.id });
-  const x = { me, name: self.display_name, role: self.is_admin ? 'admin' : mine ? 'athlete' : 'coach', people: new Map(), drills: new Map(), results: [], changes: [], yes: [], log: [], scopes: [], athlete: a && { id: a.id, user: mine ? me : null, name: a.display_name } };
+  const x = { me, name: self.display_name, role: self.is_admin ? 'admin' : mine ? 'athlete' : 'coach', people: new Map(), drills: new Map(), results: [], changes: [], yes: [], log: [], scopes: [], events: [], entries: [], steps: [], plan: null, athlete: a && { id: a.id, category: a.category, user: mine ? me : null, name: a.display_name } };
   if (x.role === 'admin') {
     const p = await S.rpc('admin_people'); if (!p.length) { x.none = true; return x; }
     x.athlete = { id: p[0].athlete_id, name: p[0].athlete_name }; for (const r of p) if (r.user_id) x.people.set(r.user_id, { name: r.display_name });
     if (!why) { x.locked = true; return x; }
     const d = await S.rpc('admin_read_activity', { p_athlete: x.athlete.id, p_reason: why });
     x.results = d.results.sort((a, b) => (b.day + b.created_at).localeCompare(a.day + a.created_at)); x.changes = d.plan.sort((a, b) => a.seq - b.seq); x.yes = d.coaches.filter((y) => !y.withdrawn_at); x.scopes = Object.keys(AREAS);
+    x.athlete.category = d.category; x.entries = d.entries; x.steps = d.steps; x.plan = d.strategy; x.events = await events(d.category);
     for (const r of [...x.results, ...x.changes]) x.drills.set(r.drill_key, null);
     for (const [k, g] of Object.entries(GOALS)) x.drills.set(k, { key: k, name_en: g[2], name_it: g[3], scope: g[4], minutes: g[5], lower_is_better: g[6] });
     return x;
   }
   if (!x.athlete) { x.none = true; return x; }
-  const id = x.athlete.id, [people, drills, results, changes, yes, log, grants] = await Promise.all([S.rpc('people', { a: id }), S.rows('training_drill?select=*&order=name_en'),
+  const id = x.athlete.id, [people, drills, results, changes, yes, log, grants, entries, steps, [strategy], list] = await Promise.all([S.rpc('people', { a: id }), S.rows('training_drill?select=*&order=name_en'),
     S.rows(`training_result?select=id,day,drill_key,value,target,met,supersedes_id,created_at,scope&athlete_id=eq.${id}&day=gte.${off(-60)}&order=day.desc,created_at.desc`),
     S.rows(`plan_change?select=id,day,drill_key,action,target,reason,author,replaces,seq,scope&athlete_id=eq.${id}&day=gte.${off(0)}&day=lte.${off(6)}&order=seq`),
     S.rows(`coach_yes?select=id,coach_id,covers&athlete_id=eq.${id}&withdrawn_at=is.null`), x.role === 'athlete' ? S.rows('access_log?select=at,reason&order=at.desc&limit=30') : [],
-    S.rows(`role_grant?select=user_id,scopes&user_id=eq.${me}&revoked_at=is.null`)]);
+    S.rows(`role_grant?select=user_id,scopes&user_id=eq.${me}&revoked_at=is.null`),
+    S.rows(`competition_entry?select=id,competition_id,planned_by&athlete_id=eq.${id}&removed_at=is.null`), S.rows(`competition_step?select=id,entry_id,step&athlete_id=eq.${id}&undone_at=is.null`), S.rpc('strategy_now', { a: id }), events(a.category)]);
   for (const p of people) x.people.set(p.user_id, { name: p.display_name, scopes: p.scopes, coach: p.relation === 'coach' });
   for (const d of drills) x.drills.set(d.key, d);
   const old = new Set(results.map((r) => r.supersedes_id)); // the athlete also gets what was corrected
   Object.assign(x, { results: results.filter((r) => r.value !== null && !old.has(r.id)), changes, yes, log, scopes: x.role === 'athlete' ? Object.keys(AREAS) : Object.keys(AREAS).filter((s) => grants.some((g) => g.scopes.includes(s)) && yes.some((y) => y.covers.includes(s))) });
+  Object.assign(x, { entries, steps, plan: strategy ?? null, events: list });
   return x;
 }
+const events = (c) => S.rows(`competition?select=id,name,venue,starts,ends,women,men,ages,alt_starts,alt_ends,source,read_on&${c === 'M' ? 'men' : 'women'}=is.true&order=starts,name`);
 /** The plan of a day: the latest change per drill. */
 function planOf(day) {
   const last = new Map(), by = new Map(X.changes.map((c) => [c.id, c])); for (const c of X.changes) if (c.day === day) last.set(c.drill_key, c);
@@ -94,7 +100,31 @@ function plan() {
 }
 function today() {
   const { list } = planOf(off(0)), done = X.results.filter((r) => r.day === off(0)), min = list.reduce((s, x) => s + D(x.drill_key).minutes, 0);
-  return `<div class="hero"><div class="w"><h1>${T('Today’s training', 'L’allenamento di oggi', 'El entrenamiento de hoy')}</h1><div class="figs"><div><strong>${list.length}</strong>${T('drills', 'esercizi', 'ejercicios')}</div><div><strong>${min}</strong>${T('minutes', 'minuti', 'minutos')}</div><div><strong>${done.length}</strong>${T('done', 'fatti', 'hechos')}</div></div></div></div><div class="w"><h2>${T('The session', 'La sessione', 'La sesión')}</h2><ul>${list.map((x) => { const r = done.find((y) => y.drill_key === x.drill_key); return r ? row(r) : `<li><button class="it" data-a="drill" data-k="${esc(x.drill_key)}"><span class="dot wait"></span><span><b>${nm(x.drill_key)}</b><small>${goal(x.drill_key, x.target)}</small>${from(x)}</span><span class="n"><small>${D(x.drill_key).minutes} min</small></span></button></li>`; }).join('') || `<li class="msg s">${T('Nothing planned.', 'Niente in programma.', 'Nada previsto.')}</li>`}</ul></div>`;
+  return `<div class="hero"><div class="w"><h1>${T('Today’s training', 'L’allenamento di oggi', 'El entrenamiento de hoy')}</h1><div class="figs"><div><strong>${list.length}</strong>${T('drills', 'esercizi', 'ejercicios')}</div><div><strong>${min}</strong>${T('minutes', 'minuti', 'minutos')}</div><div><strong>${done.length}</strong>${T('done', 'fatti', 'hechos')}</div></div></div></div><div class="w"><h2>${T('The session', 'La sessione', 'La sesión')}</h2><ul>${list.map((x) => { const r = done.find((y) => y.drill_key === x.drill_key); return r ? row(r) : `<li><button class="it" data-a="drill" data-k="${esc(x.drill_key)}"><span class="dot wait"></span><span><b>${nm(x.drill_key)}</b><small>${goal(x.drill_key, x.target)}</small>${from(x)}</span><span class="n"><small>${D(x.drill_key).minutes} min</small></span></button></li>`; }).join('') || `<li class="msg s">${T('Nothing planned.', 'Niente in programma.', 'Nada previsto.')}</li>`}</ul>${X.plan ? `<h2>${T('My strategy', 'La mia strategia', 'Mi estrategia')}</h2><p class="s">${T(...LEVELS[X.plan.level])}. ${T('Approved by ', 'Approvata da ', 'Aprobada por ')}${esc(who(X.plan.approved_by))}.</p>${guide(X.plan.level, X.plan.focus)}` : ''}</div>`;
+}
+const TRAIN = ['long_game', 'wedge', 'short_game', 'putting'], lead = () => coach() && X.scopes.length === Object.keys(AREAS).length, plans = () => athlete() || lead();
+const pills = (act, o, label) => `<div class="pills" role="group" aria-label="${label}">${o.map(([v, t, on]) => `<button data-a="${act}" data-v="${v}" aria-pressed="${!!on}">${t}</button>`).join('')}</div>`;
+const guide = (level, focus) => `${level === null || level === undefined ? '' : `<ul>${RULES[level].map((r) => `<li class="msg">${T(...r)}</li>`).join('')}</ul>`}${focus.length ? `<h2>${focus.length > 1 ? T('Priorities', 'Priorità', 'Prioridades') : T('Priority', 'Priorità', 'Prioridad')}</h2><ul>${focus.map((s) => `<li class="msg"><b>${area(s)}</b><small>${T(...TIPS[s])}</small></li>`).join('')}</ul>` : ''}`;
+const approved = (p) => `<p class="s">${T('Approved by ', 'Approvata da ', 'Aprobada por ')}${esc(who(p.approved_by))}, ${new Date(p.approved_at).toLocaleDateString(loc(), { day: 'numeric', month: 'long' })}.</p>`;
+function strategy() {
+  const p = X.plan, h = head(T('Strategy', 'Strategia', 'Estrategia'));
+  if (!lead()) return `<div class="w">${h}${!p ? `<p>${admin() ? T('No strategy has been approved yet.', 'Nessuna strategia è stata ancora approvata.', 'Todavía no se ha aprobado ninguna estrategia.') : T('No priority in your area at the moment.', 'Nessuna priorità nella tua area in questo momento.', 'Ninguna prioridad en tu área en este momento.')}</p>` : `${p.level === null ? `<p class="s">${T('What the strategy asks for in your area.', 'Cosa chiede la strategia nella tua area.', 'Lo que pide la estrategia en tu área.')}</p>` : `<p><b>${T('Level: ', 'Livello: ', 'Nivel: ')}${T(...LEVELS[p.level])}</b></p>${approved(p)}`}${guide(p.level, p.focus)}`}</div>`;
+  const low = weakest(X.results.filter((r) => r.day >= off(-13)), TRAIN), d = now(), same = p && p.level === d.level && [...p.focus].sort().join() === [...d.focus].sort().join();
+  return `<div class="w">${h}${same ? approved(p) : `<p class="s">${T('A proposal. The athlete sees it only when you approve it.', 'Una proposta. L’atleta la vede solo quando la approvi.', 'Una propuesta. La jugadora solo la ve cuando la apruebas.')}</p>`}
+  <h2>${T('Level', 'Livello', 'Nivel')}</h2>${pills('level', LEVELS.map((l, i) => [i, T(...l), d.level === i]), T('Level', 'Livello', 'Nivel'))}
+  <h2>${T('What to work on first', 'Su cosa lavorare prima', 'Qué trabajar primero')}</h2><p class="s">${low.length ? `${T('Fewest targets met in the last 14 days: ', 'Meno obiettivi raggiunti negli ultimi 14 giorni: ', 'Menos objetivos alcanzados en los últimos 14 días: ')}${low.map((x) => `${area(x.s)} (${Math.round(x.p * 100)}%)`).join(', ')}. ` : ''}${T('Choose one or two areas.', 'Scegli una o due aree.', 'Elige una o dos áreas.')}</p>${pills('focus', TRAIN.map((s) => [s, area(s), d.focus.includes(s)]), T('Areas', 'Aree', 'Áreas'))}
+  ${d.level === null ? '' : `<h2>${T('What the athlete reads', 'Cosa legge l’atleta', 'Lo que lee la jugadora')}</h2>`}${guide(d.level, d.focus)}
+  ${same ? '' : `<button class="cta" data-a="approve">${T('Approve the strategy', 'Approva la strategia', 'Aprobar la estrategia')}</button>`}</div>`;
+}
+const day2 = (k) => at(k).toLocaleDateString(loc(), { day: 'numeric', month: 'short' }), span = (a, b) => (a === b ? day2(a) : `${day2(a)} – ${day2(b)}`), plus = (k, n) => { const d = at(k); d.setDate(d.getDate() + n); return key(d); };
+function season() {
+  const by = new Map(X.events.map((e) => [e.id, e])), mine = X.entries.map((n) => ({ ...n, e: by.get(n.competition_id) })).filter((n) => n.e && n.e.ends >= off(-7)).sort((a, b) => a.e.starts.localeCompare(b.e.starts)), deep = !coach() || lead(), W = X.athlete.category !== 'M';
+  const card = (n) => `<li class="pl"><b>${esc(n.e.name)}</b><small>${span(n.e.starts, n.e.ends)}, ${esc(n.e.venue)}</small>${deep ? `<div class="steps">${STEPS.map(([o, ...t], i) => { const s = X.steps.find((x) => x.entry_id === n.id && x.step === i + 1); return `<button class="it" data-a="step" data-e="${n.id}" data-n="${i + 1}" data-id="${s?.id ?? ''}" aria-pressed="${!!s}" ${plans() ? '' : 'disabled'}><span class="dot ${s ? 'ok' : 'wait'}">${s ? '✓' : ''}</span><span><b>${T(...t)}</b><small>${i === 4 ? span(n.e.starts, n.e.ends) : day2(plus(i === 5 ? n.e.ends : n.e.starts, o))}</small></span><span></span></button>`; }).join('')}</div>` : ''}${plans() ? `<button class="lk red" data-a="unenter" data-id="${n.id}">${T('Remove from the season', 'Togli dalla stagione', 'Quitar de la temporada')}</button>` : ''}</li>`;
+  const list = X.events.filter((e) => +e.starts.slice(5, 7) === mon + 1);
+  return `<div class="w">${head(T('Season 2027', 'Stagione 2027', 'Temporada 2027'))}${mine.length ? `<p class="s">${T('Preparation starts four weeks before each competition.', 'La preparazione inizia quattro settimane prima di ogni gara.', 'La preparación empieza cuatro semanas antes de cada competición.')}</p><ul>${mine.map(card).join('')}</ul>` : `<p>${T('No competition planned yet.', 'Nessuna gara in programma.', 'Todavía no hay competiciones previstas.')}</p>`}
+  <h2>${T('Competitions in Spain', 'Gare in Spagna', 'Competiciones en España')}</h2><p class="s">${W ? T('Only competitions open to women and girls.', 'Solo le gare aperte a donne e ragazze.', 'Solo competiciones abiertas a mujeres y chicas.') : T('Only competitions open to men and boys.', 'Solo le gare aperte a uomini e ragazzi.', 'Solo competiciones abiertas a hombres y chicos.')} ${T('Calendar published by the world amateur ranking, read on ', 'Calendario pubblicato dal ranking mondiale dilettanti, letto il ', 'Calendario publicado por el ranking mundial amateur, leído el ')}${X.events[0] ? at(X.events[0].read_on).toLocaleDateString(loc(), { day: 'numeric', month: 'long', year: 'numeric' }) : ''}. ${T('Dates can change and entry conditions are not shown: check with the organiser.', 'Le date possono cambiare e le condizioni di iscrizione non sono indicate: verifica con l’organizzatore.', 'Las fechas pueden cambiar y no se muestran las condiciones de inscripción: consulta con el organizador.')}</p>
+  ${pills('mon', [...Array(12)].map((_, i) => [i, cap(new Date(2027, i, 1).toLocaleDateString(loc(), { month: 'short' })), i === mon]), T('Month', 'Mese', 'Mes'))}
+  <ul>${list.map((e) => { const n = X.entries.find((y) => y.competition_id === e.id); return `<li class="sw"><span><b>${esc(e.name)}</b><br><span class="s">${span(e.starts, e.ends)}, ${esc(e.venue)}. ${cap(T(...AGES[e.ages]))}.${e.alt_starts ? ` ${T('The Spanish federation says ', 'La federazione spagnola indica ', 'La federación española indica ')}${span(e.alt_starts, e.alt_ends)}.` : ''}</span></span>${n ? `<span class="s"><b>${T('Planned', 'In programma', 'Prevista')}</b></span>` : plans() && e.ends >= off(0) ? `<button class="alt" data-a="enter" data-id="${esc(e.id)}" aria-label="${T('Plan', 'Programma', 'Planificar')} ${esc(e.name)}">${T('Plan', 'Programma', 'Planificar')}</button>` : ''}</li>`; }).join('') || `<li class="msg s">${T('None published for this month.', 'Nessuna pubblicata per questo mese.', 'Ninguna publicada para este mes.')}</li>`}</ul></div>`;
 }
 const looks = (l) => `<ul>${l.map((x) => `<li class="msg">${T('The operator opened the training data', 'Il gestore ha aperto i dati di allenamento', 'La administración ha abierto los datos de entrenamiento')}<small>${new Date(x.at).toLocaleString(loc(), { dateStyle: 'medium', timeStyle: 'short' })}. ${T('Reason: ', 'Motivo: ', 'Motivo: ')}${esc(x.reason)}</small></li>`).join('') || `<li class="msg s">${T('None yet.', 'Ancora nessuno.', 'Ninguna todavía.')}</li>`}</ul>`;
 function access() {
@@ -111,7 +141,7 @@ const signin = () => `<div class="w in">${head(T('Whose view do you want to open
   <ul style="margin-top:12px">${PEOPLE.map(([k, ...n]) => `<li><button class="alt" style="width:100%;margin:5px 0" data-a="as" data-k="${k}">${T(...n)}</button></li>`).join('')}</ul>${code ? `<button class="lk" data-a="newcode">${T('Use another code', 'Usa un altro codice', 'Usar otro código')}</button>` : ''}</div>`;
 const none = () => `<div class="w">${head(T('No access', 'Nessun accesso', 'Sin acceso'))}<p>${T('Nothing is visible here until the athlete says yes to you.', 'Qui non si vede nulla finché l’atleta non ti dà il consenso.', 'Aquí no se ve nada hasta que la jugadora te dé su consentimiento.')}</p></div>`;
 const locked = () => `<div class="w in">${head(T('Open the training data', 'Apri i dati di allenamento', 'Abrir los datos de entrenamiento'))}<p>${T('The athlete will see that you looked, when, and why.', 'L’atleta vedrà che hai guardato, quando e perché.', 'La jugadora verá que has consultado los datos, cuándo y por qué.')}</p><form id="look"><label for="reason">${T('Reason', 'Motivo', 'Motivo')}</label><input id="reason" minlength="5" maxlength="200" required value="${T('checking that the app works', 'controllo che l’app funzioni', 'comprobación de que la app funciona')}"><button class="cta">${T('Open', 'Apri', 'Abrir')}</button></form></div>`;
-const tabs = () => (athlete() ? [[T('Today', 'Oggi', 'Hoy'), today], [T('Results', 'Risultati', 'Resultados'), activity], [T('Plan', 'Programma', 'Plan'), plan], [T('Access', 'Accessi', 'Acceso'), access]] : [[T('Activity', 'Attività', 'Actividad'), activity], [T('Plan', 'Programma', 'Plan'), plan]]);
+const tabs = () => (athlete() ? [[T('Today', 'Oggi', 'Hoy'), today], [T('Results', 'Risultati', 'Resultados'), activity], [T('Plan', 'Programma', 'Plan'), plan], [T('Season', 'Stagione', 'Temporada'), season], [T('Access', 'Accessi', 'Acceso'), access]] : [[T('Activity', 'Attività', 'Actividad'), activity], [T('Plan', 'Programma', 'Plan'), plan], [T('Strategy', 'Strategia', 'Estrategia'), strategy], [T('Season', 'Stagione', 'Temporada'), season]]);
 function draw(top) {
   document.documentElement.lang = L; $('lang').innerHTML = flags(L); $('out').textContent = T('Change person', 'Cambia persona', 'Cambiar persona'); $('out').hidden = !S.me();
   $('name').textContent = X ? (X.athlete && !athlete() ? `${pn(X.name)} · ${pn(X.athlete.name)}` : pn(X.name)) : ''; $('note').textContent = T('Test version: invented athlete and results.', 'Versione di prova: atleta e risultati inventati.', 'Versión de prueba: jugadora y resultados inventados.');
@@ -127,6 +157,7 @@ async function save(f, ok) { if (busy) return; busy = true; try { await f(); ask
 const change = (k, action, target, reason) => save(() => S.add('plan_change', { athlete_id: X.athlete.id, day: off(sel), drill_key: k, action, target, reason: reason || null, author: X.me }), T('Saved. The athlete sees it now.', 'Salvato. L’atleta lo vede subito.', 'Guardado. La jugadora ya lo ve.'));
 const result = (r, value) => save(() => S.add('training_result', { athlete_id: X.athlete.id, day: r.day, drill_key: r.drill_key, value, supersedes_id: r.id ?? null, created_by: X.me }), value === null ? T('Result deleted.', 'Risultato eliminato.', 'Resultado eliminado.') : T('Saved.', 'Salvato.', 'Guardado.'));
 const planned = (k) => planOf(off(sel)).list.find((x) => x.drill_key === k), find = (id) => X.results.find((r) => r.id === id);
+const now = () => draft ?? { level: X.plan?.level ?? null, focus: X.plan?.focus ?? weakest(X.results.filter((r) => r.day >= off(-13)), TRAIN).map((x) => x.s) };
 const A = {
   tab: (d) => { tab = +d.i; view = ask = null; draw(true); }, drill: (d) => { view = d.k; draw(true); }, back: () => { view = null; draw(); }, day: (d) => { sel = +d.o; ask = null; draw(); }, cancel: () => { ask = null; draw(); }, reload: () => refresh(true),
   toplan: (d) => { view = null; tab = 1; draw(true); const s = $('add'); if (s && [...s.options].some((o) => o.value === d.k)) s.value = d.k; },
@@ -135,6 +166,13 @@ const A = {
   do: () => { const x = planned(ask.k), y = $('why')?.value.trim() ?? ''; if (x.author !== X.me && !y) return say(T('Say why first.', 'Prima spiega perché.', 'Explica primero por qué.')); change(ask.k, ask.act, ask.act === 'set' ? ask.t : null, y); },
   log: (d) => { const v = $('val').value; if (!/^\d{1,3}$/.test(v)) return say(T('Enter a whole number.', 'Inserisci un numero intero.', 'Escribe un número entero.')); result({ day: off(0), drill_key: d.k }, +v); },
   fix: (d) => { const r = find(d.id), v = r.value + +d.d; if (v >= 0) result(r, v); }, del: (d) => result(find(d.id), null),
+  level: (d) => { draft = { ...now(), level: +d.v }; draw(); },
+  focus: (d) => { const n = now(), has = n.focus.includes(d.v); if (!has && n.focus.length > 1) return say(T('Two areas at most. Take one off first.', 'Non più di due aree. Togline prima una.', 'Dos áreas como máximo. Quita antes una.')); draft = { ...n, focus: has ? n.focus.filter((s) => s !== d.v) : [...n.focus, d.v] }; draw(); },
+  approve: () => { const n = now(); if (n.level === null) return say(T('Choose the level first.', 'Prima scegli il livello.', 'Elige primero el nivel.')); if (!n.focus.length) return say(T('Choose at least one area.', 'Scegli almeno un’area.', 'Elige al menos un área.')); save(async () => { await S.add('strategy', { athlete_id: X.athlete.id, level: n.level, focus: n.focus, approved_by: X.me }); draft = null; }, T('Approved. The athlete sees it now.', 'Approvata. L’atleta la vede subito.', 'Aprobada. La jugadora ya la ve.')); },
+  mon: (d) => { mon = +d.v; draw(); },
+  enter: (d) => save(() => S.add('competition_entry', { athlete_id: X.athlete.id, competition_id: d.id, planned_by: X.me }), T('Planned. This is not an entry with the organiser.', 'In programma. Non è un’iscrizione presso l’organizzatore.', 'Prevista. Esto no es una inscripción con el organizador.')),
+  unenter: (d) => save(() => S.close(`competition_entry?id=eq.${d.id}`, { removed_at: new Date(Date.now() + 1000).toISOString() }), T('Removed from the season.', 'Tolta dalla stagione.', 'Quitada de la temporada.')),
+  step: (d) => save(() => (d.id ? S.close(`competition_step?id=eq.${d.id}`, { undone_at: new Date(Date.now() + 1000).toISOString() }) : S.add('competition_step', { entry_id: d.e, step: +d.n, done_by: X.me })), T('Saved.', 'Salvato.', 'Guardado.')),
   newcode: () => { code = ''; draw(); },
   as: async (d) => {
     const c = (code || $('code').value).toLowerCase().replace(/[^a-z0-9-]/g, ''); if (!c) return say(T('Enter the test code first.', 'Prima inserisci il codice di prova.', 'Escribe primero el código de prueba.'));
@@ -146,8 +184,8 @@ const A = {
 };
 document.addEventListener('click', async (e) => {
   const l = e.target.closest('[data-lang]')?.dataset.lang; if (l) { L = l; try { localStorage.setItem('tfcoach-lang', L); } catch { /* this visit only */ } return draw(); }
-  if (e.target.closest('#out')) { X = view = ask = null; why = ''; tab = 0; sel = 1; busy = false; S.signOut(); return draw(true); }
-  const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset);
+  if (e.target.closest('#out')) { X = view = ask = draft = null; why = ''; tab = 0; sel = 1; busy = false; S.signOut(); return draw(true); }
+  const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a](b.dataset);
 });
 document.addEventListener('submit', async (e) => {
   e.preventDefault(); if (busy) return; busy = true; const id = e.target.id;

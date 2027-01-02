@@ -1,5 +1,5 @@
 // The only file that talks to the server. Access is decided there, for every request: this page hides nothing by itself.
-import { URL_, KEY, AREAS } from './config.js?v=654afe235f';
+import { URL_, KEY, AREAS } from './config.js?v=137ff15c9d';
 export { AREAS };
 const STORE = 'tfcoach';
 let ses = null;
