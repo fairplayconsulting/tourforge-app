@@ -1,11 +1,12 @@
 import * as C from './core.js';
+import * as B from './book.js';
 import { unpack } from './unpack.js';
 import { W } from './words.js';
 import { DRILLS } from './drills.js';
 import { LANGS, first, flags } from './flags.js';
 C.learn(DRILLS);
 const $ = (i) => document.getElementById(i), main = document.querySelector('main'), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const VERSION = '10', BUILD = 'abda2ee1d0e6';
+const VERSION = '11', BUILD = '11cd949fc35b';
 const KEY = 'tourforge', now = () => new Date().toISOString(), today = () => C.key(new Date()), uid = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let S = C.empty(), L = first(navigator.language), day = today(), week = today(), from = 'today', say = '', sure = false, all = false, next = '', typed = false, fresh = false, pick = null, gone = null, LIB = [];
 const fail = (m) => { $('fail').textContent = m; $('fail').hidden = !m; };
@@ -53,7 +54,9 @@ const digits = { score: 2, threeputts: 1 };
 const idea = () => { const p = plan(day); return day < today() || p.title || p.note || p.tasks.length || listed(day).length ? [] : C.suggest(S, LIB, day); };
 const evs = (k) => (S.history?.events ?? []).filter((e) => e.from <= k && e.to >= k);
 // The course notes are for preparing: on a competition day the app points to the paper book.
-const course = (k) => { const c = S.history?.course; return !c || k < c.from || k > c.until ? null : C.phase(S.history, k) === 'play' ? 'no' : 'yes'; };
+const course = (k) => { const c = S.history?.course; return !c || k < c.from || k > c.until ? null : [k, today()].some((d) => C.phase(S.history, d) === 'play') ? 'no' : 'yes'; };
+const open = () => !!S.history?.course && course(today()) !== 'no' && course(day) !== 'no', holeOf = (b) => (open() ? S.history.course.holes.find((x) => String(x.n) === b && x.k) : undefined), noteKey = (x) => `${S.history.course.name} ${x.n}`;
+let spot = null;
 const fo = (t) => C.focus(S.history).map((f) => `<li><span><b>${esc(t.stat[f.id])}</b><small>${t.goalW}: ${esc(t.goalS[f.id](num(f.goal, digits[f.id] ?? 0)))}</small><small>${f.drills.map(drill).filter((d) => d && d.state !== 2).map((d) => `<button class="link" type="button" data-go="drill-${esc(d.id)}">${esc(C.tr(d.name, L))}</button>`).join('')}</small></span></li>`).join('');
 
 const paste = (t) => `<button class="cta" type="button" data-a="paste">${t.paBtn}</button><textarea id="planText" rows="2" placeholder="${t.paHere}" aria-label="${t.paHere}" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-top:12px"></textarea><label class="link" for="planFile" style="display:inline-block;padding:10px 0">${t.paFile}</label><input id="planFile" type="file" aria-label="${t.paFile}">`;
@@ -68,7 +71,7 @@ const V = {
     <button class="cta" type="button" ${l.length ? 'data-a="start"' : sg.length ? 'data-a="use"' : 'data-go="library"'}>${!l.length ? (sg.length ? t.sgUse : t.pick) : ok.length === l.length ? t.done : l.some((i) => C.current(S, day, i)?.shots.length) || ok.length ? t.cont : t.start}</button></div>
     ${note}${!standalone() ? `<p class="warn">${t.install}</p>` : stale() ? `<p class="warn">${t.remind} <button class="link" type="button" data-go="data">${t.remindB}</button></p>` : ''}
     ${p.note ? `<p style="margin-top:16px">${esc(p.note)}</p>` : ''}
-    ${co === 'yes' ? `<div><button class="link" type="button" data-go="course">${esc(t.coL(S.history.course.name))} ›</button></div>` : co ? `<p class="warn">${t.coNo}</p>` : ''}
+    ${co === 'yes' ? `<div><button class="link" type="button" data-go="course">${esc((S.history.course.holes.some((x) => x.k) ? t.bkL : t.coL)(S.history.course.name))} ›</button></div>` : co ? `<p class="warn">${t.coNo}</p>` : ''}
     ${l.length ? `<h2>${t.session}</h2><p class="soft">${t.state(ok.length, l.length)}</p><ul class="list">${l.map((i) => { const d = drill(i), r = C.current(S, day, i), h = C.history(S, i).map((x) => x.score), good = !r?.done || r.score === null || C.meets(r);
       return `<li><button class="item" type="button" data-go="drill-${esc(i)}"><span class="dot ${r?.done ? (good ? 'ok' : 'no') : ''}">${r?.done ? (good ? '✓' : '✗') : ''}</span><span><b>${esc(C.tr(d.name, L))}</b><small>${d.min} ${t.min} · ${esc(goal(d) || t.area[d.area])}</small></span><span class="r">${r?.done && r.score !== null ? `${r.score}<small>${C.hasTarget(r) ? `${t.target.toLowerCase()} ${r.target}` : ''}</small>` : `<small>${h.length ? `${t.best} ${C.best(d.low, h)}` : ''}</small>`}</span></button></li>`; }).join('')}</ul>` : sg.length ? `<h2>${t.sgT}</h2><p class="soft">${t.sgWhy[C.phase(S.history, day)]}</p><ul class="why">${sg.map((i) => { const d = drill(i); return `<li><span><b>${esc(C.tr(d.name, L))}</b><small>${esc(goal(d))}</small></span><span>${d.min} ${t.min}</span></li>`; }).join('')}</ul><div><button class="link" type="button" data-go="library">${t.pick}</button></div>` : `<p style="margin-top:20px">${t.none}</p>`}
     ${p.tasks.length ? `<h2>${t.tasks}</h2><ul class="tasks">${p.tasks.map((k, i) => `<li><b style="font-weight:600">${esc(k.text)}</b>${k.fields.length ? `<div class="fields">${k.fields.map((f) => `<label ${f ? '' : 'class="wide"'}>${esc(f)}<input id="f-${i}-${esc(f)}" data-task="${i}" data-f="${esc(f)}" value="${esc(k.values[f])}" ${f ? '' : `class="wide" aria-label="${esc(k.text)}"`} autocomplete="off"></label>`).join('')}</div>` : ''}</li>`).join('')}</ul>` : ''}
@@ -106,7 +109,17 @@ const V = {
   },
   course(t) {
     const c = S.history.course;
-    return `<section><div><button class="link" type="button" data-go="today">‹ ${t.back}</button></div><h1 style="font-size:32px;line-height:1.08;font-weight:800;margin:0 0 4px">${esc(c.name)}</h1><p class="soft">${t.coSub}</p><ul class="bm">${c.holes.map((x) => `<li><div class="row"><b>${t.hole} ${x.n}</b><em>${x.m} m</em></div><p class="soft" style="margin:0 0 4px">${t.par} ${x.par} · ${t.si} ${x.si}${x.g ? ` · ${t.coFCB} ${x.g.map(Number).join(', ')}` : ''}</p>${esc(C.tr(x.t, L) ?? x.t.en)}</li>`).join('')}</ul></section>`;
+    return `<section><div><button class="link" type="button" data-go="today">‹ ${t.back}</button></div><h1 style="font-size:32px;line-height:1.08;font-weight:800;margin:0 0 4px">${esc(c.name)}</h1><p class="soft">${t.coSub}</p><ul class="bm">${c.holes.map((x) => x.k ? `<li style="padding:0"><button class="item" type="button" data-go="hole-${Number(x.n)}" style="grid-template-columns:1fr auto"><span><b>${t.hole} ${Number(x.n)}</b><small>${t.par} ${Number(x.par)} · ${t.si} ${Number(x.si)}${S.book?.[noteKey(x)]?.text ? ` · ${t.bkMine}` : ''}</small></span><span class="r">${Number(x.m)} m</span></button></li>` : `<li><div class="row"><b>${t.hole} ${x.n}</b><em>${x.m} m</em></div><p class="soft" style="margin:0 0 4px">${t.par} ${x.par} · ${t.si} ${x.si}${x.g ? ` · ${t.coFCB} ${x.g.map(Number).join(', ')}` : ''}</p>${esc(C.tr(x.t, L) ?? x.t.en)}</li>`).join('')}</ul></section>`;
+  },
+  hole(t, id) {
+    const x = holeOf(id), k = x.k, tx = (o) => esc(C.tr(o, L)), N = S.history.course.holes.length, club = (v) => esc(t.bkClub[v] ?? v.replace('Hybrid', t.bkClub.Hybrid)).replaceAll('/', '/<wbr>'), nav = (d) => (x.n + d < 1 || x.n + d > N ? '<span></span>' : `<button class="link" type="button" data-go="hole-${x.n + d}" style="padding:0">${d < 0 ? '‹ ' : ''}${t.hole} ${x.n + d}${d > 0 ? ' ›' : ''}</button>`);
+    const head = { tee: [t.bkTee, t.bkRuns, t.bkLeft], shot: [t.bkShot, t.bkRuns, t.bkLeft], flag: [t.bkFlag, t.bkPlays] }[k.kind], flag = k.kind === 'flag';
+    return `<section><div><button class="link" type="button" data-go="course">‹ ${t.back}</button></div><h1 style="font-size:32px;line-height:1.08;font-weight:800;margin:0 0 4px">${t.hole} ${x.n}</h1><p class="soft">${t.par} ${Number(x.par)} · ${t.si} ${Number(x.si)} · ${Number(x.m)} m</p>
+    <div>${B.map(k, esc(`${t.hole} ${x.n}: ${C.tr(x.t, L)}`), spot)}<p class="read" role="status" id="hread">${spot ? t.bkAt(...B.measure(k.map, spot)) : `${t.bkTap}${flag ? '' : ` ${t.bkDot}`}`}</p></div>
+    <div class="figs three">${[['bkF', x.g[0]], ['bkC', x.g[1]], ['bkB', x.g[2]]].map(([w, v]) => `<div><strong>${Number(v)}</strong>${t[w]}</div>`).join('')}</div><p class="soft">${t.bkGreen(k.d, k.w)} ${k.up ? (k.up > 0 ? t.bkUp(k.up) : t.bkDown(-k.up)) : t.bkFlat}</p><p style="font-size:17px">${tx(x.t)}</p>
+    ${k.z.length ? `<h2>${t.bkHaz}</h2><div><table class="bk"><tr><th></th><th>${t.bkReach}</th><th>${t.bkClear}</th></tr>${k.z.map((z) => `<tr><td>${z[3] === 'water' ? '<i class="wa"></i>' : '<i class="sa"></i>'}${tx(z[0])}</td><td>${z[1] || t.bkFrom}</td><td>${z[2]}</td></tr>`).join('')}</table></div>` : ''}
+    <h2>${t.bkClubs}</h2><p class="soft">${t.bkClubsSub}</p><div><table class="bk"><tr>${head.map((h) => `<th>${h}</th>`).join('')}<th>${t.bkCalm}</th><th>N 15</th><th>SW 20</th></tr>${k.rows.map((r) => `<tr><td>${tx(r[0])}</td><td>${r[1]}</td>${flag ? '' : `<td>${club(r[2] === null ? '' : String(r[2]))}</td>`}<td><b>${club(r[3])}</b></td><td>${club(r[4])}</td><td>${club(r[5])}</td></tr>`).join('')}</table></div><p class="soft" style="margin-top:8px">${t.bkWind(tx(k.wind[0]), tx(k.wind[1]))}</p>
+    <h2>${t.bkAsk}</h2><div><label for="bkNote" style="display:block;margin:4px 0 6px">${tx(k.q)}</label><textarea id="bkNote" rows="3" maxlength="600">${esc(S.book?.[noteKey(x)]?.text ?? '')}</textarea></div><div class="row">${nav(-1)}${nav(1)}</div><p class="soft">${t.bkSrc}</p></section>`;
   },
   data(t) {
     const b = (id, h, s, x) => `<h2>${h}</h2><p class="soft">${s}</p><div>${x}</div>`;
@@ -154,15 +167,15 @@ const V = {
   },
 };
 const ICON = { today: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>', week: '<path d="M4 6h16v14H4zM4 11h16M8 3v4M16 3v4"/>', library: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>', progress: '<path d="M7 21V3l11 4.5L7 12M4 21h7"/>', data: '<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>' };
-function route() { const h = location.hash.slice(1), i = h.indexOf('-'), a = i < 0 ? h : h.slice(0, i), b = h.slice(i + 1); if (a === 'drill' && drill(b)) return ['drill', b]; if (a === 'edit' && (b === 'new' || drill(b))) return ['edit', b]; if (a === 'result' && byId(b)) return ['result', b]; return [h in ICON || (h === 'rounds' && S.history) || (h === 'course' && S.history?.course && C.phase(S.history, day) !== 'play') ? h : 'today']; }
+function route() { const h = location.hash.slice(1), i = h.indexOf('-'), a = i < 0 ? h : h.slice(0, i), b = h.slice(i + 1); if (a === 'drill' && drill(b)) return ['drill', b]; if (a === 'edit' && (b === 'new' || drill(b))) return ['edit', b]; if (a === 'result' && byId(b)) return ['result', b]; if (a === 'hole' && holeOf(b)) return ['hole', b]; return [h in ICON || (h === 'rounds' && S.history) || (h === 'course' && open()) ? h : 'today']; }
 function draw() {
   LIB = C.library(DRILLS, S.drills); const t = W[L], [v, id] = route(); if (['today', 'library', 'progress', 'rounds'].includes(v)) from = v;
   document.documentElement.lang = L; $('lang').innerHTML = flags(L); main.innerHTML = V[v](t, id);
-  $('tabs').innerHTML = Object.keys(ICON).map((k) => `<button type="button" data-go="${k}" ${k === (v in ICON ? v : v === 'course' ? 'today' : from === 'rounds' ? 'progress' : from) ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${t.tabs[k]}</button>`).join('');
+  $('tabs').innerHTML = Object.keys(ICON).map((k) => `<button type="button" data-go="${k}" ${k === (v in ICON ? v : v === 'course' || v === 'hole' ? 'today' : from === 'rounds' ? 'progress' : from) ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${t.tabs[k]}</button>`).join('');
 }
 let bring = null;
 const go = (h) => { if (location.hash === '#' + h) { draw(); scrollTo(0, 0); } else location.hash = h; };
-addEventListener('hashchange', () => { say = next; next = ''; sure = all = typed = false; pick = null; gone = bring; bring = null; draw(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { say = next; next = ''; sure = all = typed = false; pick = spot = null; gone = bring; bring = null; draw(); scrollTo(0, 0); });
 $('lang').onclick = (e) => { const l = e.target.closest('[data-lang]')?.dataset.lang; if (!l || l === L) return; L = l; try { localStorage.setItem(KEY + '-lang', L); } catch {} draw(); };
 let seen = today(); document.addEventListener('visibilitychange', () => { const k = today(); if (!document.hidden && k !== seen) { if (day === seen) day = k; if (week === seen) week = k; seen = k; draw(); } });
 
@@ -182,7 +195,7 @@ function attempt(f, ok) { try { f(); save(); shown(ok()); } catch (e) { shown(W[
 function load(text) {
   try {
     const r = C.loadAny(S, unpack(text), now()), t = W[L]; S = r.s; save();
-    const msg = r.backup ? t.restored : [r.days && t.loaded(r.days), r.rounds && t.loadedH(r.rounds)].filter(Boolean).join(' ');
+    const msg = r.backup ? t.restored : [r.days && t.loaded(r.days), r.rounds && t.loadedH(r.rounds), !r.backup && S.history?.course?.holes.some((x) => x.k) && t.bkIn].filter(Boolean).join(' ');
     // Show the result straight away: today, or the first day of a plan that starts later.
     day = today(); if (!plan(day).title) day = Object.keys(S.days).filter((k) => k > day && S.days[k].title).sort()[0] ?? day;
     if (route()[0] === 'today') shown(msg); else { next = msg; go('today'); }
@@ -217,7 +230,8 @@ function correct(f, i, v) {
 function entry(v) { gone = null; const id = cur(), d = drill(id); put(C.enter(C.current(S, day, id) ?? C.start(d, day, uid(), now()), v, now())); draw(); }
 document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.go) go(b.dataset.go); else if (b.dataset.a) A[b.dataset.a](b.dataset); });
 main.addEventListener('paste', (e) => { if (e.target.id !== 'planText') return; const text = e.clipboardData?.getData('text/plain'); if (text) { e.preventDefault(); load(text); } });
-main.addEventListener('input', (e) => { const x = e.target; typed ||= x.id === 'nScore' || x.id === 'rScore'; if (x.id === 'keep') change(day, { keep: x.value }); else if (x.dataset.task) { const ts = structuredClone(plan(day).tasks); ts[+x.dataset.task].values[x.dataset.f] = x.value; change(day, { tasks: ts }); } });
+main.addEventListener('input', (e) => { const x = e.target; typed ||= x.id === 'nScore' || x.id === 'rScore'; if (x.id === 'keep') change(day, { keep: x.value }); else if (x.id === 'bkNote') { const h = holeOf(route()[1]); if (h) { S.book = { ...S.book, [noteKey(h)]: { text: x.value, at: now() } }; save(); } } else if (x.dataset.task) { const ts = structuredClone(plan(day).tasks); ts[+x.dataset.task].values[x.dataset.f] = x.value; change(day, { tasks: ts }); } });
+main.addEventListener('click', (e) => { const g = e.target.closest('#hmap'), [v, id] = route(); if (!g || v !== 'hole') return; const r = g.getBoundingClientRect(), k = holeOf(id).k, t = W[L]; spot = B.place(k.map, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); g.outerHTML = B.map(k, g.getAttribute('aria-label').replace(/[&<>"]/g, ''), spot); $('hread').textContent = t.bkAt(...B.measure(k.map, spot)); });
 main.addEventListener('change', async (e) => { const x = e.target; if (x.type !== 'file' || !x.files[0]) return; const text = await x.files[0].text(); if (x.id === 'planFile') load(text); else attempt(() => { S = C.restore(S, text); }, () => W[L].restored); });
 main.addEventListener('submit', (e) => {
   e.preventDefault(); if (e.target.id === 'nForm') { typed = false; return entry(Number($('nScore').value)); }

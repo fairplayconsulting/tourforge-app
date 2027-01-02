@@ -1,10 +1,11 @@
 // The rules of the phone logger, without any screen code, so that they can be tested.
 // Dates are 'YYYY-MM-DD' strings. Results keep the target they were played against.
+import { okHole } from './book.js';
 export const SCHEMA = 1;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 
-export const empty = () => ({ app: 'tourforge-phone', schema: SCHEMA, results: [], days: {}, drills: {}, history: null, backupAt: null });
+export const empty = () => ({ app: 'tourforge-phone', schema: SCHEMA, results: [], days: {}, drills: {}, book: {}, history: null, backupAt: null });
 export const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const toDate = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12); };
 export const shift = (k, n) => { const d = toDate(k); d.setDate(d.getDate() + n); return key(d); };
@@ -110,7 +111,7 @@ function readHistory(h) {
     && list(h.clubs, (c) => typeof c.club === 'string' && n(c.shots) && n(c.yards) && n(c.fairways))
     && (h.rank === null || (isObj(h.rank) && day(h.rank.asOf) && n(h.rank.world) && n(h.rank.national) && list(h.rank.lists, (l) => typeof l.label === 'string' && n(l.sum) && n(l.limit))));
   const more = (h.events === undefined || list(h.events, (e) => day(e.from) && day(e.to) && e.from <= e.to && typeof e.name === 'string' && ['in', 'open', 'clash', 'camp', 'school'].includes(e.status)))
-    && (h.course === undefined || (isObj(h.course) && day(h.course.from) && day(h.course.until) && typeof h.course.name === 'string' && list(h.course.holes, (x) => n(x.n) && n(x.par) && n(x.m) && isObj(x.t))));
+    && (h.course === undefined || (isObj(h.course) && day(h.course.from) && day(h.course.until) && typeof h.course.name === 'string' && list(h.course.holes, (x) => n(x.n) && n(x.par) && n(x.m) && isObj(x.t) && (x.k === undefined || okHole(x.k)))));
   if (!good || !more) throw new Error('history');
   return h;
 }
@@ -173,12 +174,13 @@ export function restore(s, text) {
   if (b.schema > SCHEMA) throw new Error('newer');
   for (const r of b.results) if (!isObj(r) || typeof r.id !== 'string' || !DAY.test(r.date) || typeof r.drill !== 'string' || !Array.isArray(r.shots) || !isObj(r.name)) throw new Error('file');
   for (const [k, d] of Object.entries(b.days)) if (!DAY.test(k) || !isObj(d) || !Array.isArray(d.drills) || !Array.isArray(d.tasks)) throw new Error('file');
+  if (b.book !== undefined && (!isObj(b.book) || !Object.values(b.book).every((x) => isObj(x) && typeof x.text === 'string'))) throw new Error('file');
   if (b.history) readHistory(b.history);
   const later = (a, c) => (!a || (c.at ?? '') > (a.at ?? '') ? c : a);
   const results = new Map(s.results.map((r) => [r.id, r]));
   for (const r of b.results) results.set(r.id, later(results.get(r.id), r));
   const join = (x, y) => { const o = { ...x }; for (const k of Object.keys(y)) o[k] = later(o[k], y[k]); return o; };
-  return { ...s, results: [...results.values()], days: join(s.days, b.days), drills: join(s.drills, b.drills), history: b.history ? later(s.history, b.history) : s.history ?? null };
+  return { ...s, results: [...results.values()], days: join(s.days, b.days), drills: join(s.drills, b.drills), book: join(s.book ?? {}, b.book ?? {}), history: b.history ? later(s.history, b.history) : s.history ?? null };
 }
 
 /** Plain text for the coach: scores and measured answers. What she writes in her own words (the daily note and the

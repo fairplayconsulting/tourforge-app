@@ -75,3 +75,6 @@ textarea{width:100%;min-height:80px;font:16px/1.4 Archivo,system-ui,sans-serif;c
 .danger{color:var(--flag)}.say{min-height:24px;font-weight:600}input[type=file]{padding:10px}
 .why small{display:block;color:var(--soft);font-size:14px}.why .link{min-height:36px;padding-right:18px}.rounds em{font-style:normal;font-weight:600}
 details{margin-top:26px}summary{font-size:20px;font-weight:800;min-height:44px;display:flex;align-items:center;cursor:pointer}summary::before{content:'›';margin-right:10px}details[open] summary::before{content:'⌄'}details>*{padding-inline:0}
+.bk{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}.bk th{font-size:13px;font-weight:600;color:var(--soft);text-align:right;padding:6px 0 6px 6px}.bk td{text-align:right;padding:9px 0 9px 6px;border-top:1px solid var(--line)}.bk th:first-child,.bk td:first-child{text-align:left;padding-left:0}
+.bk i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:7px;border:1px solid var(--soft)}.bk .wa{background:#5aa3d8}.bk .sa{background:#f5e6b3}.figs.three{justify-content:space-between;margin:6px 0 4px}.figs.three div{color:var(--soft)}.figs.three strong{color:var(--ink)}#bkNote{width:100%}
+@media(max-width:360px){.bk{font-size:13.5px}.bk th{font-size:12px}.bk th,.bk td{padding-left:4px}}

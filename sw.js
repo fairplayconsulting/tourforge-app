@@ -1,6 +1,6 @@
 // Keeps the app's own files for offline use. It never sees or sends training data.
-const V = 'tourforge-v-abda2ee1d0e6';
-const FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'unpack.js', 'words.js', 'drills.js', 'flags.js', 'archivo.woff2', 'icon-180.png', 'icon-512.png', 'manifest.webmanifest'];
+const V = 'tourforge-v-11cd949fc35b';
+const FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'book.js', 'unpack.js', 'words.js', 'drills.js', 'flags.js', 'archivo.woff2', 'icon-180.png', 'icon-512.png', 'manifest.webmanifest'];
 addEventListener('install', (e) => e.waitUntil(caches.open(V).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => skipWaiting())));
 addEventListener('activate', (e) => e.waitUntil((async () => {
   const old = (await caches.keys()).filter((k) => k.startsWith('tourforge-') && k !== V);
